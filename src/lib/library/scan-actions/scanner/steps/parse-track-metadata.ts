@@ -44,7 +44,8 @@ export const parseTrackMetadata = async (
 	}
 
 	const artists =
-		common.artists
+		common
+			.getArtists()
 			?.flatMap((artist) => artist.split(artistSeparatorRegex))
 			.map((artist) => artist.trim()) ?? []
 
@@ -52,11 +53,11 @@ export const parseTrackMetadata = async (
 		name: common.title || file.name,
 		album: common.album ?? UNKNOWN_ITEM,
 		artists: artists.length > 0 ? artists : [UNKNOWN_ITEM],
-		genre: common.genre || [],
-		trackNo: common.track.no ?? 0,
-		trackOf: common.track.of ?? 0,
-		discNo: common.disk.no ?? 0,
-		discOf: common.disk.of ?? 0,
+		genre: common.genres ?? [],
+		trackNo: common.trackNumber ?? 0,
+		trackOf: common.trackTotal ?? 0,
+		discNo: common.discNumber ?? 0,
+		discOf: common.discTotal ?? 0,
 		year: common.year?.toString() ?? UNKNOWN_ITEM,
 		duration: tags.format.duration ?? 0,
 		language: common.language?.trim(),
