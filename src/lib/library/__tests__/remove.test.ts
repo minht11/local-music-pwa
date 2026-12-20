@@ -5,7 +5,7 @@ import {
 	clearDatabaseStores,
 	dbGetAllAndExpectLength,
 	expectToBeDefined,
-} from '#lib/helpers/test-helpers.ts'
+} from '#lib/db/testing/test-helpers.ts'
 import { dbAddToPlayHistory } from '#lib/library/play-history-actions.ts'
 import { dbCreatePlaylist } from '#lib/library/playlists-actions.ts'
 import { dbRemoveAlbum, dbRemoveArtist, dbRemoveTracks } from '#lib/library/remove.ts'

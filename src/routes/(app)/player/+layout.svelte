@@ -18,10 +18,10 @@
 	import ScrollContainer from '#lib/components/ScrollContainer.svelte'
 	import Slider from '#lib/components/Slider.svelte'
 	import Tabs from '#lib/components/Tabs.svelte'
-	import { initPageQueries } from '#lib/db/query/page-query.svelte.js'
+	import { initPageQueries } from '#lib/db/query/page-query.svelte.ts'
 	import { formatArtists, getItemLanguage } from '#lib/helpers/utils/text.ts'
-	import { clearPlayHistory } from '#lib/library/play-history-actions.js'
-	import type { BuiltinEqPresetKey } from '#lib/stores/player/equalizer.svelte.ts'
+	import { clearPlayHistory } from '#lib/library/play-history-actions.ts'
+	import { getEqPresetLabel } from '#lib/stores/player/equalizer.svelte.ts'
 	import HistoryList from './HistoryList.svelte'
 	import { getLayoutProps } from './layout-props.ts'
 	import QueueList from './QueueList.svelte'
@@ -47,23 +47,7 @@
 		isAudioControlsOpen = !isAudioControlsOpen
 	}
 
-	const equalizerPresetLabel = $derived.by(() => {
-		const labels: Record<BuiltinEqPresetKey, string> = {
-			flat: m.equalizerPresetFlat(),
-			bassBoost: m.equalizerPresetBassBoost(),
-			trebleBoost: m.equalizerPresetTrebleBoost(),
-			rock: m.equalizerPresetRock(),
-			pop: m.equalizerPresetPop(),
-			jazz: m.equalizerPresetJazz(),
-			classical: m.equalizerPresetClassical(),
-			electronic: m.equalizerPresetElectronic(),
-			acoustic: m.equalizerPresetAcoustic(),
-		}
-
-		const preset = player.equalizer.selectedPreset
-
-		return preset ? labels[preset] : m.equalizerPresetCustom()
-	})
+	const equalizerPresetLabel = $derived(getEqPresetLabel(player.equalizer.selectedPreset))
 </script>
 
 {#snippet playerSnippet()}

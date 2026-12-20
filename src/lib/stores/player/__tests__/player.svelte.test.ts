@@ -141,11 +141,11 @@ vi.mock('#lib/helpers/persist.svelte.ts', () => ({
 	persist: vi.fn(),
 }))
 
-vi.mock('#lib/helpers/create-managed-artwork.svelte.ts', () => ({
+vi.mock('#lib/library/create-managed-artwork.svelte.ts', () => ({
 	createManagedArtwork: () => () => undefined,
 }))
 
-vi.mock('#lib/helpers/file-resolver.ts', () => ({
+vi.mock('#lib/library/file-resolver.ts', () => ({
 	resolveTrackFile: vi.fn(() =>
 		Promise.resolve({ status: 'loaded', file: new File([''], 'track.mp3') }),
 	),

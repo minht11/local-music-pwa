@@ -1,16 +1,16 @@
 import { AudioGraph } from '#lib/audio/audio-graph.svelte.ts'
 import { PlaybackController, type TrackLoader } from '#lib/audio/playback-controller.svelte.ts'
 import { onDatabaseChange } from '#lib/db/events.ts'
-import {
-	createManagedArtwork,
-	getTrackManagedArtworkSource,
-} from '#lib/helpers/create-managed-artwork.svelte.ts'
-import { type FileLoadFailReason, resolveTrackFile } from '#lib/helpers/file-resolver.ts'
 import { persist } from '#lib/helpers/persist.svelte.ts'
 import { clamp } from '#lib/helpers/utils/clamp.ts'
 import { debounce } from '#lib/helpers/utils/debounce.ts'
 import { truncate } from '#lib/helpers/utils/text.ts'
 import { isMobile, isSafari } from '#lib/helpers/utils/ua.ts'
+import {
+	createManagedArtwork,
+	getTrackManagedArtworkSource,
+} from '#lib/library/create-managed-artwork.svelte.ts'
+import { type FileLoadFailReason, resolveTrackFile } from '#lib/library/file-resolver.ts'
 import { getLibraryValue } from '#lib/library/get/value.ts'
 import { createTrackQuery } from '#lib/library/get/value-queries.ts'
 import { EqualizerStore } from '#lib/stores/player/equalizer.svelte.ts'

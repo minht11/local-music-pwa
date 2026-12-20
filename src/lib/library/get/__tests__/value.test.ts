@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDatabase } from '#lib/db/database.ts'
 import { type DatabaseChangeDetails, dispatchDatabaseChangedEvent } from '#lib/db/events.ts'
-import { clearDatabaseStores } from '#lib/helpers/test-helpers.ts'
+import { clearDatabaseStores } from '#lib/db/testing/test-helpers.ts'
 import {
 	clearLibraryValueCache,
 	getLibraryValue,
