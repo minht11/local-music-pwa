@@ -75,9 +75,11 @@
 		</div>
 
 		<div class="player-artwork-section h-full w-full px-4 [grid-area:artwork]">
-			<PlayerArtwork
-				class="h-full max-h-90 w-max max-w-full place-self-center rounded-3xl bg-onSecondary active-view-player:view-name-[pl-artwork]"
-			/>
+			<div class="player-artwork-slot">
+				<PlayerArtwork
+					class="rounded-3xl bg-onSecondary active-view-player:view-name-[pl-artwork]"
+				/>
+			</div>
 
 			<div class="flex min-h-18 w-full shrink-0 items-center">
 				{#if activeTrack}
@@ -276,6 +278,19 @@
 		display: grid;
 		grid-template-rows: minmax(0, 1fr) max-content;
 		gap: --spacing(4);
+	}
+
+	/* Largest square that fits the slot. Container units, not percentage height with
+	aspect-ratio, which Firefox resolves from the unclamped height and renders off-center. */
+	.player-artwork-slot {
+		container-type: size;
+		display: grid;
+		place-items: center;
+		min-height: 0;
+
+		& > :global(*) {
+			width: min(100cqw, 100cqh, --spacing(90));
+		}
 	}
 
 	.controls-switcher {
