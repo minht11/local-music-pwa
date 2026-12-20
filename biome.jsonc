@@ -105,7 +105,8 @@
 				"useUnifiedTypeSignatures": "error",
 				"useConsistentObjectDefinitions": "error",
 				"noIncrementDecrement": "error",
-				"useConsistentMethodSignatures": "error"
+				"useConsistentMethodSignatures": "error",
+				"useTestHooksInOrder": "error"
 			},
 			"correctness": {
 				"noUndeclaredVariables": "error",
@@ -127,9 +128,16 @@
 			"nursery": {
 				"noFloatingPromises": "error",
 				"noMisusedPromises": "error",
-				"noConditionalExpect": "error",
-				"useTestHooksInOrder": "error",
-				"noIdenticalTestTitle": "error"
+				"noUnsafeReturn": "error",
+				"noUnsafeMemberAccess": "error",
+				"noSvelteInspect": "error",
+				"noSvelteAtDebugTags": "error",
+				"noSvelteExportLet": "error",
+				"useSvelteKitRuneImports": "error",
+				"noMissingThrow": "error",
+				"noDuplicateExports": "error",
+				"noTailwindRawColors": "error",
+				"noTailwindLegacyUtilities": "error"
 			},
 			"complexity": {
 				"useSimplifiedLogicExpression": "error",
@@ -155,7 +163,9 @@
 				},
 				"noImportCycles": "error",
 				"noDeprecatedImports": "on",
-				"noNestedPromises": "error"
+				"noNestedPromises": "error",
+				"noConditionalExpect": "error",
+				"noIdenticalTestTitle": "error"
 			},
 			"a11y": {
 				"noSvgWithoutTitle": "off",
@@ -192,6 +202,20 @@
 		},
 		"formatter": {
 			"enabled": true,
+			"quoteStyle": "single"
+		}
+	},
+	"tailwind": {
+		"stylesheet": "./src/app.css"
+	},
+	"markdown": {
+		"parser": {
+			"frontmatter": true,
+			"gfm": true
+		}
+	},
+	"yaml": {
+		"formatter": {
 			"quoteStyle": "single"
 		}
 	},

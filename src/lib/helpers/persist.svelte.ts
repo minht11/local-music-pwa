@@ -1,4 +1,4 @@
-const getValue = (key: string) => {
+const getValue = (key: string): unknown => {
 	try {
 		const valueRaw = localStorage.getItem(key)
 		const value = valueRaw === null || valueRaw === undefined ? null : JSON.parse(valueRaw)
@@ -19,7 +19,7 @@ export const getPersistedValue = <T, D = null>(
 	defaultValue: D = null as D,
 ): T | D => {
 	const fullKey = getStorageKey(storeName, key)
-	const value = getValue(fullKey)
+	const value = getValue(fullKey) as T | null
 
 	return value ?? defaultValue
 }
@@ -31,7 +31,7 @@ export const persist = <T>(storeName: string, instance: T, keys: (keyof T & stri
 
 			const value = getValue(storageKey)
 			if (value !== null) {
-				instance[key] = value
+				instance[key] = value as T[typeof key]
 			}
 
 			let initial = true
