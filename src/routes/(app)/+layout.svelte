@@ -144,7 +144,7 @@
 {@render children()}
 
 <div
-	class="page-overlay-container safe-area-x pointer-events-none fixed inset-x-0 grid gap-y-2 overflow-hidden"
+	class="page-overlay-container pointer-events-none fixed inset-x-0 grid gap-y-2 overflow-hidden safe-area-x"
 >
 	<SnackbarRenderer />
 

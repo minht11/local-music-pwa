@@ -137,7 +137,11 @@
 				"noMissingThrow": "error",
 				"noDuplicateExports": "error",
 				"noTailwindRawColors": "error",
-				"noTailwindLegacyUtilities": "error"
+				"noTailwindLegacyUtilities": "error",
+				"useTailwindSortedClasses": {
+					"level": "error",
+					"fix": "safe"
+				}
 			},
 			"complexity": {
 				"useSimplifiedLogicExpression": "error",

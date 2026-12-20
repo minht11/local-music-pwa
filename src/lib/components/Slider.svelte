@@ -102,18 +102,18 @@
 	bind:clientWidth={
 		null,
 		(width: number) => {
-			if (!vertical) {
-				trackSize = width
-			}
+		if (!vertical) {
+			trackSize = width
 		}
+	}
 	}
 	bind:clientHeight={
 		null,
 		(height: number) => {
-			if (vertical) {
-				trackSize = height
-			}
+		if (vertical) {
+			trackSize = height
 		}
+	}
 	}
 >
 	<input
