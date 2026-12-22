@@ -102,9 +102,10 @@ export class TrackProcessor {
 		{ data, artwork }: ParsedTrack,
 		options: TrackEnqueueOptions,
 	): Promise<number> {
-		const image = artwork
-			? await this.#artworkQueue.enqueue(() => this.#resolveArtwork(artwork))
-			: undefined
+		// Tracks without artwork still wait their turn, so tracks are imported in the order they were parsed.
+		const image = await this.#artworkQueue.enqueue(async () =>
+			artwork ? this.#resolveArtwork(artwork) : undefined,
+		)
 
 		return this.#importQueue.enqueue(() =>
 			dbImportTrack(
