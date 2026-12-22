@@ -26,6 +26,8 @@ interface TrackEnqueueOptions {
 	uuid?: string
 }
 
+type ParsedTrack = NonNullable<Awaited<ReturnType<typeof parseTrackMetadata>>>
+
 interface ArtworkEntry {
 	imageHash: string
 	primaryColor: number | undefined
@@ -33,7 +35,17 @@ interface ArtworkEntry {
 	record: ImageRecord
 }
 
-const MAX_CACHED_ARTWORKS = 64
+/**
+ * Must be at least {@link MAX_PENDING_TRACKS}, so that artwork resolved but not yet saved is never
+ * evicted. Saved artwork is found in the database instead.
+ */
+const MAX_CACHED_ARTWORKS = 16
+
+/**
+ * Tracks parsed but not yet imported. Each holds its embedded artwork in memory, and parsing
+ * outpaces the artwork and import stages, so without a cap the backlog grows with library size.
+ */
+const MAX_PENDING_TRACKS = 8
 
 /**
  * A three-stage pipeline for track ingestion:
@@ -42,12 +54,14 @@ const MAX_CACHED_ARTWORKS = 64
  * 3. [IMPORT]   - Background serial queue for final database writes.
  * - This "conveyor belt" allows the caller to parse the next track while
  * previous tracks progress through artwork and import stages concurrently.
+ * - At most {@link MAX_PENDING_TRACKS} tracks are in flight; parsing waits for one to finish.
  */
 class TrackProcessor {
 	#artworkQueue = new SerialQueue()
 	#importQueue = new SerialQueue()
 
 	#imageCache = new Map<string, ArtworkEntry>()
+	#pendingTracks = new Set<Promise<void>>()
 
 	#tracker: StatusTracker
 	#onImportSuccess?: (trackId: number) => void
@@ -88,49 +102,58 @@ class TrackProcessor {
 		return entry
 	}
 
-	async parseAndEnqueue(options: TrackEnqueueOptions) {
+	/** Calls must not overlap, otherwise the pending tracks limit can be exceeded. */
+	async parseAndEnqueue(options: TrackEnqueueOptions): Promise<void> {
+		if (this.#pendingTracks.size >= MAX_PENDING_TRACKS) {
+			await Promise.race(this.#pendingTracks)
+		}
+
 		const parsed = await parseTrackMetadata(options.unwrappedFile)
 		if (!parsed) {
 			return
 		}
 
-		void this.#artworkQueue
-			.enqueue(async () => {
-				const imageBlob = parsed.imageBlob
-				const artwork = imageBlob ? await this.#resolveArtwork(imageBlob) : undefined
-
-				void this.#importQueue.enqueue(async () => {
-					try {
-						const trackId = await dbImportTrack(
-							{
-								...parsed.data,
-								imageHash: artwork?.imageHash,
-								primaryColor: artwork?.primaryColor,
-								file: options.file,
-								directory: options.directoryId,
-								fileName: options.file.name,
-								scannedAt: options.scannedAt,
-								uuid: options.uuid ?? crypto.randomUUID(),
-							},
-							options.trackId,
-							artwork?.record,
-						)
-
-						this.#onImportSuccess?.(trackId)
-						this.#tracker.newlyImported += 1
-					} catch (err) {
-						console.error(err)
-					} finally {
-						this.#tracker.sendMsg(false)
-					}
-				})
+		const task = this.#artworkAndImport(parsed, options)
+			.then((trackId) => {
+				this.#onImportSuccess?.(trackId)
+				this.#tracker.newlyImported += 1
 			})
-			.catch((err: unknown) => console.error(err))
+			.catch((error: unknown) => console.error(error))
+			.finally(() => {
+				this.#pendingTracks.delete(task)
+				this.#tracker.sendMsg(false)
+			})
+		this.#pendingTracks.add(task)
+	}
+
+	async #artworkAndImport(
+		{ data, imageBlob }: ParsedTrack,
+		options: TrackEnqueueOptions,
+	): Promise<number> {
+		const artwork = imageBlob
+			? await this.#artworkQueue.enqueue(() => this.#resolveArtwork(imageBlob))
+			: undefined
+
+		return this.#importQueue.enqueue(() =>
+			dbImportTrack(
+				{
+					...data,
+					imageHash: artwork?.imageHash,
+					primaryColor: artwork?.primaryColor,
+					file: options.file,
+					directory: options.directoryId,
+					fileName: options.file.name,
+					scannedAt: options.scannedAt,
+					uuid: options.uuid ?? crypto.randomUUID(),
+				},
+				options.trackId,
+				artwork?.record,
+			),
+		)
 	}
 
 	async drain(): Promise<void> {
-		await this.#artworkQueue.drain()
-		await this.#importQueue.drain()
+		await Promise.all(this.#pendingTracks)
 	}
 }
 
