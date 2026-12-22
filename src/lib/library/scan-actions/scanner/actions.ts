@@ -1,6 +1,5 @@
 import { getDatabase } from '#lib/db/database.ts'
 import { type FileEntity, getFileHandlesRecursively } from '#lib/helpers/file-system.ts'
-import { sha256Hex } from '#lib/helpers/hash.ts'
 import { SerialQueue } from '#lib/helpers/serial-queue.ts'
 import { dbRemoveTracks } from '#lib/library/remove.ts'
 import {
@@ -11,7 +10,11 @@ import {
 } from '#lib/library/types.ts'
 import { createImageRecord } from './steps/create-image-record.ts'
 import { dbImportTrack } from './steps/import-track.ts'
-import { parseTrackMetadata } from './steps/parse-track-metadata.ts'
+import {
+	type ParsedArtwork,
+	type ParsedTrack,
+	parseTrackMetadata,
+} from './steps/parse-track-metadata.ts'
 import type { TracksScanMessage, TracksScanOptions } from './types.ts'
 
 declare const self: DedicatedWorkerGlobalScope
@@ -25,8 +28,6 @@ interface TrackEnqueueOptions {
 	trackId?: number
 	uuid?: string
 }
-
-type ParsedTrack = NonNullable<Awaited<ReturnType<typeof parseTrackMetadata>>>
 
 interface ArtworkEntry {
 	imageHash: string
@@ -71,9 +72,7 @@ class TrackProcessor {
 		this.#onImportSuccess = onImportSuccess
 	}
 
-	async #resolveArtwork(imageBlob: Blob): Promise<ArtworkEntry> {
-		const hash = await sha256Hex(imageBlob)
-
+	async #resolveArtwork({ blob, hash }: ParsedArtwork): Promise<ArtworkEntry> {
 		const cached = this.#imageCache.get(hash)
 		if (cached) {
 			return cached
@@ -83,7 +82,7 @@ class TrackProcessor {
 		// skip decode/resize/color-extraction entirely.
 		const db = await getDatabase()
 		const existing = await db.get('images', hash)
-		const record = existing ?? (await createImageRecord(imageBlob, hash))
+		const record = existing ?? (await createImageRecord(blob, hash))
 
 		const entry: ArtworkEntry = {
 			imageHash: hash,
@@ -127,11 +126,11 @@ class TrackProcessor {
 	}
 
 	async #artworkAndImport(
-		{ data, imageBlob }: ParsedTrack,
+		{ data, artwork: parsedArtwork }: ParsedTrack,
 		options: TrackEnqueueOptions,
 	): Promise<number> {
-		const artwork = imageBlob
-			? await this.#artworkQueue.enqueue(() => this.#resolveArtwork(imageBlob))
+		const artwork = parsedArtwork
+			? await this.#artworkQueue.enqueue(() => this.#resolveArtwork(parsedArtwork))
 			: undefined
 
 		return this.#importQueue.enqueue(() =>
