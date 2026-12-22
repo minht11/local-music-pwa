@@ -9,9 +9,6 @@ export type {
 } from './types.ts'
 
 /** @public */
-export type TrackParsedFn = (totalParsedCount: number) => void
-
-/** @public */
 export const startTrackScannerWorker = (
 	options: TracksScanOptions,
 	progress: (data: TracksScanResult) => void,
