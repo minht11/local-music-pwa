@@ -13,7 +13,7 @@
 	const [getMenuContext, setMenuContext] = createContext<MenuInternalState>()
 
 	export const setupGlobalMenu = (): void => {
-		const menuState = $state<MenuInternalState>({
+		const menuState = $state.deep<MenuInternalState>({
 			value: undefined,
 		})
 

@@ -49,7 +49,8 @@ export class EqualizerStore {
 	readonly #graph: AudioGraph
 
 	enabled: boolean = $state(false)
-	bands: number[] = $state([...EQ_PRESET_GAINS.flat])
+	/** Replaced on every change, because `persist` does not track changes inside a value. */
+	bands: readonly number[] = $state.raw([...EQ_PRESET_GAINS.flat])
 	selectedPreset: BuiltinEqPresetKey | null = $state('flat')
 
 	constructor(graph: AudioGraph) {
@@ -79,7 +80,7 @@ export class EqualizerStore {
 	}
 
 	setBand(index: number, gain: number): void {
-		this.bands[index] = gain
+		this.bands = this.bands.with(index, gain)
 		this.selectedPreset = null
 	}
 
