@@ -56,17 +56,18 @@ export interface QueryBaseOptions<K extends QueryKey, Result> {
 	onDatabaseChange?: DatabaseChangeHandler<Result>
 }
 
-export type QueryStateInternal<Result> = Omit<QueryResult<Result>, 'loading'>
+/** `value` is not deeply reactive, so it must be replaced instead of changed in place. */
+export class QueryState<Result> {
+	status: QueryStatus = $state('loading')
+	value: Result | undefined = $state.raw()
+	error: unknown = $state.raw()
+}
 
 /** Minimum time between refetches caused by database changes. */
 const REFETCH_INTERVAL_MS = 100
 
 export class QueryImpl<K extends QueryKey, Result> {
-	state: QueryStateInternal<Result> = $state({
-		status: 'loading',
-		error: undefined,
-		value: undefined,
-	})
+	readonly state = new QueryState<Result>()
 
 	resolvedKey: QueryKeyPrimitiveValue | undefined = undefined
 
@@ -204,9 +205,9 @@ export class QueryImpl<K extends QueryKey, Result> {
 }
 
 export class QueryResultBox<Result> {
-	#state: QueryStateInternal<Result>
+	#state: QueryState<Result>
 
-	constructor(state: QueryStateInternal<Result>) {
+	constructor(state: QueryState<Result>) {
 		this.#state = state
 	}
 

@@ -4,7 +4,7 @@ import {
 	type QueryKey,
 	type QueryResult,
 	QueryResultBox,
-	type QueryStateInternal,
+	type QueryState,
 } from './base-query.svelte.ts'
 
 export type { QueryKey } from './base-query.svelte.ts'
@@ -21,7 +21,7 @@ class PageQueryResultBox<Result> extends QueryResultBox<Result> {
 
 	#hydrated = false
 
-	constructor(state: QueryStateInternal<Result>, setupListeners: () => void) {
+	constructor(state: QueryState<Result>, setupListeners: () => void) {
 		super(state)
 		this.#setupListeners = setupListeners
 	}
