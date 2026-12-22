@@ -1,4 +1,5 @@
 import { assign } from '#lib/helpers/utils/assign.ts'
+import { wait } from '#lib/helpers/utils/wait.ts'
 import { type DatabaseChangeDetailsList, onDatabaseChange } from '../events.ts'
 
 export type QueryStatus = 'loading' | 'loaded' | 'error'
@@ -57,6 +58,9 @@ export interface QueryBaseOptions<K extends QueryKey, Result> {
 
 export type QueryStateInternal<Result> = Omit<QueryResult<Result>, 'loading'>
 
+/** Minimum time between refetches caused by database changes. */
+const REFETCH_INTERVAL_MS = 100
+
 export class QueryImpl<K extends QueryKey, Result> {
 	state: QueryStateInternal<Result> = $state({
 		status: 'loading',
@@ -67,6 +71,9 @@ export class QueryImpl<K extends QueryKey, Result> {
 	resolvedKey: QueryKeyPrimitiveValue | undefined = undefined
 
 	#abortController: AbortController | undefined = undefined
+
+	#isRefetching = false
+	#needsRefetch = false
 
 	options: QueryBaseOptions<K, Result>
 
@@ -134,6 +141,27 @@ export class QueryImpl<K extends QueryKey, Result> {
 		return this.#loadWithKey(key, normalizedKey)
 	}
 
+	/**
+	 * Bulk writes, such as a library scan, can request a refetch for every changed item. The first
+	 * request runs immediately, those made while it is running are merged into a single refetch.
+	 */
+	#refetch = async (): Promise<void> => {
+		this.#needsRefetch = true
+		if (this.#isRefetching) {
+			return
+		}
+
+		this.#isRefetching = true
+		try {
+			while (this.#needsRefetch) {
+				this.#needsRefetch = false
+				await Promise.all([this.load(), wait(REFETCH_INTERVAL_MS)])
+			}
+		} finally {
+			this.#isRefetching = false
+		}
+	}
+
 	setupListeners = (): void => {
 		$effect(() => {
 			const key = this.#getKey()
@@ -161,14 +189,15 @@ export class QueryImpl<K extends QueryKey, Result> {
 
 							this.#setLoadedState(value as Result, normalizeKey(this.#getKey()))
 						},
-						refetch: async () => {
-							await this.load()
+						refetch: () => {
+							void this.#refetch()
 						},
 					})
 				}),
 			)
 			return () => {
 				stopListening()
+				this.#needsRefetch = false
 			}
 		})
 	}
