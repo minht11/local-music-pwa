@@ -19,6 +19,7 @@
 	"cancel": "Cancelar",
 	"created": "Creado",
 	"description": "Descripción",
+	"directoryIsAlreadyIncluded": "\"{name}\" ya está en tu biblioteca.",
 	"directoryIsIncludedInParent": "\"{newDir}\" es un subdirectorio de \"{existingDir}\", que ya está en tu biblioteca. No necesitas añadirlo de nuevo.",
 	"dismiss": "Descartar",
 	"duration": "Duración",

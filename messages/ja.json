@@ -19,6 +19,7 @@
 	"cancel": "キャンセル",
 	"created": "作成日",
 	"description": "説明",
+	"directoryIsAlreadyIncluded": "「{name}」は、すでにライブラリに含まれています。",
 	"directoryIsIncludedInParent": "「{newDir}」は、すでにライブラリに含まれている「{existingDir}」のサブディレクトリです。再度追加する必要はありません。",
 	"dismiss": "閉じる",
 	"duration": "再生時間",

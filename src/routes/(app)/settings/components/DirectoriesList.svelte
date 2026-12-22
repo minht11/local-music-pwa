@@ -52,7 +52,7 @@
 			if (result?.status === 'existing') {
 				snackbar({
 					id: 'directory-already-included',
-					message: `Directory '${directory.name}' is already included`,
+					message: m.directoryIsAlreadyIncluded({ name: directory.name }),
 				})
 
 				return

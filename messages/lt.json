@@ -19,6 +19,7 @@
 	"cancel": "Atšaukti",
 	"created": "Sukurta",
 	"description": "Aprašymas",
+	"directoryIsAlreadyIncluded": "\"{name}\" jau yra jūsų bibliotekoje.",
 	"directoryIsIncludedInParent": "\"{newDir}\" yra \"{existingDir}\" poaplankis, kuris jau yra jūsų bibliotekoje. Jums nereikia jo pridėti dar kartą.",
 	"dismiss": "Uždaryti",
 	"duration": "Trukmė",

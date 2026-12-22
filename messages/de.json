@@ -19,6 +19,7 @@
 	"cancel": "Abbrechen",
 	"created": "Erstellt",
 	"description": "Beschreibung",
+	"directoryIsAlreadyIncluded": "\"{name}\" ist bereits in Ihrer Bibliothek vorhanden.",
 	"directoryIsIncludedInParent": "\"{newDir}\" ist ein Unterverzeichnis von \"{existingDir}\" das bereits in Ihrer Bibliothek vorhanden ist. Eine erneute Hinzufügung ist nicht erforderlich.",
 	"dismiss": "Schließen",
 	"duration": "Dauer",

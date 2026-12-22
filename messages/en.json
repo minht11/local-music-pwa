@@ -19,6 +19,7 @@
 	"cancel": "Cancel",
 	"created": "Created",
 	"description": "Description",
+	"directoryIsAlreadyIncluded": "\"{name}\" is already in your Library.",
 	"directoryIsIncludedInParent": "\"{newDir}\" is subdirectory of \"{existingDir}\" which is already in your Library. You do not need to add it again.",
 	"dismiss": "Dismiss",
 	"duration": "Duration",
