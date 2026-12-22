@@ -1,59 +1,42 @@
-import type { TracksScanMessage } from './types.ts'
+import type { TracksScanMessage, TracksScanResult } from './types.ts'
 
 declare const self: DedicatedWorkerGlobalScope
 
+const PROGRESS_INTERVAL_MS = 200
+
 export class StatusTracker {
-	newlyImported = 0
-
-	current = 0
-
-	total = 0
-
-	#pendingTimeout: number | null = null
-	#hasPendingMessage = false
-
+	#count: TracksScanResult
 	#timeId: string
+	#progressTimeout: number | undefined
 
 	constructor(total: number, timeId: string) {
-		this.total = total
+		this.#count = { newlyImported: 0, current: 0, total }
 		this.#timeId = timeId
 
 		console.time(this.#timeId)
 	}
 
-	sendMsg = (finished: boolean) => {
-		if (finished) {
-			console.timeEnd(this.#timeId)
-			if (this.#pendingTimeout) {
-				self.clearTimeout(this.#pendingTimeout)
-			}
-		} else {
-			if (this.#pendingTimeout) {
-				this.#hasPendingMessage = true
-				return
-			}
-
-			this.#pendingTimeout = self.setTimeout(() => {
-				this.#pendingTimeout = null
-				if (this.#hasPendingMessage) {
-					this.#hasPendingMessage = false
-					this.#postMessage(false)
-				}
-			}, 200)
-		}
-
-		this.#postMessage(finished)
+	/** Moves on to the next file. Progress is reported at most once per interval. */
+	advance(): void {
+		this.#count.current += 1
+		this.#progressTimeout ??= self.setTimeout(() => {
+			this.#progressTimeout = undefined
+			this.#postMessage(false)
+		}, PROGRESS_INTERVAL_MS)
 	}
 
-	#postMessage = (finished: boolean): void => {
-		const message: TracksScanMessage = {
-			finished,
-			count: {
-				newlyImported: this.newlyImported,
-				current: this.current,
-				total: this.total,
-			},
-		}
+	countImported(): void {
+		this.#count.newlyImported += 1
+	}
+
+	finish(): void {
+		self.clearTimeout(this.#progressTimeout)
+		console.timeEnd(this.#timeId)
+		this.#postMessage(true)
+	}
+
+	#postMessage(finished: boolean): void {
+		const message: Readonly<TracksScanMessage> = { finished, count: this.#count }
 
 		self.postMessage(message)
 	}

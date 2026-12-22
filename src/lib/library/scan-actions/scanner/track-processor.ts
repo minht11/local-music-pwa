@@ -2,7 +2,6 @@ import { getDatabase } from '#lib/db/database.ts'
 import type { FileEntity } from '#lib/helpers/file-system.ts'
 import { SerialQueue } from '#lib/helpers/serial-queue.ts'
 import type { ImageRecord } from '#lib/library/types.ts'
-import type { StatusTracker } from './status-tracker.ts'
 import { createImageRecord } from './steps/create-image-record.ts'
 import { dbImportTrack } from './steps/import-track.ts'
 import {
@@ -50,11 +49,9 @@ export class TrackProcessor {
 	#imageCache = new Map<string, ImageRecord>()
 	#pendingTracks = new Set<Promise<void>>()
 
-	#tracker: StatusTracker
-	#onImportSuccess?: (trackId: number) => void
+	#onImportSuccess: (trackId: number) => void
 
-	constructor(tracker: StatusTracker, onImportSuccess?: (trackId: number) => void) {
-		this.#tracker = tracker
+	constructor(onImportSuccess: (trackId: number) => void) {
 		this.#onImportSuccess = onImportSuccess
 	}
 
@@ -93,14 +90,10 @@ export class TrackProcessor {
 		}
 
 		const task = this.#artworkAndImport(parsed, options)
-			.then((trackId) => {
-				this.#onImportSuccess?.(trackId)
-				this.#tracker.newlyImported += 1
-			})
+			.then(this.#onImportSuccess)
 			.catch((error: unknown) => console.error(error))
 			.finally(() => {
 				this.#pendingTracks.delete(task)
-				this.#tracker.sendMsg(false)
 			})
 		this.#pendingTracks.add(task)
 	}

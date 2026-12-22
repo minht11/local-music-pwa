@@ -12,7 +12,8 @@ const scanExistingDirectory = async (handles: FileEntity[], directoryId: number)
 
 	const tracker = new StatusTracker(handles.length, 'SCAN_EXISTING_DIR')
 	const scannedTracksIds = new Set<number>()
-	const processor = new TrackProcessor(tracker, (trackId) => {
+	const processor = new TrackProcessor((trackId) => {
+		tracker.countImported()
 		scannedTracksIds.add(trackId)
 	})
 
@@ -24,7 +25,7 @@ const scanExistingDirectory = async (handles: FileEntity[], directoryId: number)
 			: findTrackByFileHandle
 
 	for (const handle of handles) {
-		tracker.current += 1
+		tracker.advance()
 
 		try {
 			// Real FS might have multiple files with the same name
@@ -49,8 +50,6 @@ const scanExistingDirectory = async (handles: FileEntity[], directoryId: number)
 				existingTrack.metadataVersion === CURRENT_METADATA_VERSION
 			) {
 				scannedTracksIds.add(existingTrack.id)
-				tracker.sendMsg(false)
-
 				continue
 			}
 
@@ -70,7 +69,7 @@ const scanExistingDirectory = async (handles: FileEntity[], directoryId: number)
 	await processor.drain()
 
 	if (directoryId === LEGACY_NO_NATIVE_DIRECTORY) {
-		tracker.sendMsg(true)
+		tracker.finish()
 
 		return
 	}
@@ -86,16 +85,16 @@ const scanExistingDirectory = async (handles: FileEntity[], directoryId: number)
 	}
 	await dbRemoveTracks(tracksToRemove).catch(console.warn)
 
-	tracker.sendMsg(true)
+	tracker.finish()
 }
 
 const scanNewDirectory = async (handles: FileEntity[], directoryId: number) => {
 	const tracker = new StatusTracker(handles.length, 'SCAN_NEW_DIR')
-	const processor = new TrackProcessor(tracker)
+	const processor = new TrackProcessor(() => tracker.countImported())
 	const scannedAt = Date.now()
 
 	for (const handle of handles) {
-		tracker.current += 1
+		tracker.advance()
 
 		try {
 			const unwrappedFile = handle instanceof File ? handle : await handle.getFile()
@@ -113,7 +112,7 @@ const scanNewDirectory = async (handles: FileEntity[], directoryId: number) => {
 
 	await processor.drain()
 
-	tracker.sendMsg(true)
+	tracker.finish()
 }
 
 export const workerAction = async (options: TracksScanOptions) => {
