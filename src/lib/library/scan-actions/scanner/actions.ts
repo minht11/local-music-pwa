@@ -29,13 +29,6 @@ interface TrackEnqueueOptions {
 	uuid?: string
 }
 
-interface ArtworkEntry {
-	imageHash: string
-	primaryColor: number | undefined
-	/** The full record, retained so imports can put-if-absent without re-decoding. */
-	record: ImageRecord
-}
-
 /**
  * Must be at least {@link MAX_PENDING_TRACKS}, so that artwork resolved but not yet saved is never
  * evicted. Saved artwork is found in the database instead.
@@ -61,7 +54,8 @@ class TrackProcessor {
 	#artworkQueue = new SerialQueue()
 	#importQueue = new SerialQueue()
 
-	#imageCache = new Map<string, ArtworkEntry>()
+	/** Holds full records, so imports can put-if-absent without re-decoding. */
+	#imageCache = new Map<string, ImageRecord>()
 	#pendingTracks = new Set<Promise<void>>()
 
 	#tracker: StatusTracker
@@ -72,7 +66,7 @@ class TrackProcessor {
 		this.#onImportSuccess = onImportSuccess
 	}
 
-	async #resolveArtwork({ blob, hash }: ParsedArtwork): Promise<ArtworkEntry> {
+	async #resolveArtwork({ blob, hash }: ParsedArtwork): Promise<ImageRecord> {
 		const cached = this.#imageCache.get(hash)
 		if (cached) {
 			return cached
@@ -83,13 +77,7 @@ class TrackProcessor {
 		const db = await getDatabase()
 		const existing = await db.get('images', hash)
 		const record = existing ?? (await createImageRecord(blob, hash))
-
-		const entry: ArtworkEntry = {
-			imageHash: hash,
-			primaryColor: record.primaryColor,
-			record,
-		}
-		this.#imageCache.set(hash, entry)
+		this.#imageCache.set(hash, record)
 
 		if (this.#imageCache.size > MAX_CACHED_ARTWORKS) {
 			const oldest = this.#imageCache.keys().next().value
@@ -98,7 +86,7 @@ class TrackProcessor {
 			}
 		}
 
-		return entry
+		return record
 	}
 
 	/** Calls must not overlap, otherwise the pending tracks limit can be exceeded. */
@@ -126,19 +114,19 @@ class TrackProcessor {
 	}
 
 	async #artworkAndImport(
-		{ data, artwork: parsedArtwork }: ParsedTrack,
+		{ data, artwork }: ParsedTrack,
 		options: TrackEnqueueOptions,
 	): Promise<number> {
-		const artwork = parsedArtwork
-			? await this.#artworkQueue.enqueue(() => this.#resolveArtwork(parsedArtwork))
+		const image = artwork
+			? await this.#artworkQueue.enqueue(() => this.#resolveArtwork(artwork))
 			: undefined
 
 		return this.#importQueue.enqueue(() =>
 			dbImportTrack(
 				{
 					...data,
-					imageHash: artwork?.imageHash,
-					primaryColor: artwork?.primaryColor,
+					imageHash: image?.hash,
+					primaryColor: image?.primaryColor,
 					file: options.file,
 					directory: options.directoryId,
 					fileName: options.file.name,
@@ -146,7 +134,7 @@ class TrackProcessor {
 					uuid: options.uuid ?? crypto.randomUUID(),
 				},
 				options.trackId,
-				artwork?.record,
+				image,
 			),
 		)
 	}
