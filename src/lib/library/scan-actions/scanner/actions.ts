@@ -1,16 +1,20 @@
 import { getDatabase } from '#lib/db/database.ts'
 import { type FileEntity, getFileHandlesRecursively } from '#lib/helpers/file-system.ts'
 import { dbRemoveTracks } from '#lib/library/remove.ts'
-import { CURRENT_METADATA_VERSION, LEGACY_NO_NATIVE_DIRECTORY } from '#lib/library/types.ts'
+import {
+	CURRENT_METADATA_VERSION,
+	LEGACY_NO_NATIVE_DIRECTORY,
+	type Track,
+} from '#lib/library/types.ts'
 import { findTrackByFileHandle, findTrackByMixedFileEntity } from './find-track.ts'
 import { StatusTracker } from './status-tracker.ts'
 import { TrackProcessor } from './track-processor.ts'
 import type { TracksScanOptions } from './types.ts'
 
-const scanExistingDirectory = async (handles: FileEntity[], directoryId: number) => {
+const scanFiles = async (handles: FileEntity[], directoryId: number, isNewDirectory: boolean) => {
 	const db = await getDatabase()
 
-	const tracker = new StatusTracker(handles.length, 'SCAN_EXISTING_DIR')
+	const tracker = new StatusTracker(handles.length, 'SCAN_FILES')
 	const scannedTracksIds = new Set<number>()
 	const processor = new TrackProcessor((trackId) => {
 		tracker.countImported()
@@ -28,18 +32,21 @@ const scanExistingDirectory = async (handles: FileEntity[], directoryId: number)
 		tracker.advance()
 
 		try {
-			// Real FS might have multiple files with the same name
-			// but in the database we keep flat structure
-			const possibleExistingTracks = await db.getAllFromIndex('tracks', 'path', [
-				directoryId,
-				handle.name,
-			])
-			const existingTrack = await findTrackFn(
-				// If `LEGACY_NO_NATIVE_DIRECTORY` is used this will be a `File` or `FileSystemFileHandle`
-				// in all other cases it will be a `FileSystemFileHandle`
-				handle as FileSystemFileHandle,
-				possibleExistingTracks,
-			)
+			let existingTrack: Track | null = null
+			if (!isNewDirectory) {
+				// Real FS might have multiple files with the same name
+				// but in the database we keep flat structure
+				const possibleExistingTracks = await db.getAllFromIndex('tracks', 'path', [
+					directoryId,
+					handle.name,
+				])
+				existingTrack = await findTrackFn(
+					// If `LEGACY_NO_NATIVE_DIRECTORY` is used this will be a `File` or `FileSystemFileHandle`
+					// in all other cases it will be a `FileSystemFileHandle`
+					handle as FileSystemFileHandle,
+					possibleExistingTracks,
+				)
+			}
 
 			const unwrappedFile = handle instanceof File ? handle : await handle.getFile()
 
@@ -88,49 +95,13 @@ const scanExistingDirectory = async (handles: FileEntity[], directoryId: number)
 	tracker.finish()
 }
 
-const scanNewDirectory = async (handles: FileEntity[], directoryId: number) => {
-	const tracker = new StatusTracker(handles.length, 'SCAN_NEW_DIR')
-	const processor = new TrackProcessor(() => tracker.countImported())
-	const scannedAt = Date.now()
-
-	for (const handle of handles) {
-		tracker.advance()
-
-		try {
-			const unwrappedFile = handle instanceof File ? handle : await handle.getFile()
-
-			await processor.parseAndEnqueue({
-				unwrappedFile,
-				file: handle,
-				directoryId,
-				scannedAt,
-			})
-		} catch {
-			// we ignore errors and just move on to the next track
-		}
-	}
-
-	await processor.drain()
-
-	tracker.finish()
-}
-
 export const workerAction = async (options: TracksScanOptions) => {
-	if (options.action === 'directory-add') {
-		const handles = await getFileHandlesRecursively(options.dirHandle)
-		await scanNewDirectory(handles, options.dirId)
-
-		return
-	}
-
-	if (options.action === 'directory-rescan') {
-		const handles = await getFileHandlesRecursively(options.dirHandle)
-		await scanExistingDirectory(handles, options.dirId)
-
-		return
-	}
-
 	if (options.action === 'legacy-files-add') {
-		await scanExistingDirectory(options.files, LEGACY_NO_NATIVE_DIRECTORY)
+		await scanFiles(options.files, LEGACY_NO_NATIVE_DIRECTORY, false)
+
+		return
 	}
+
+	const handles = await getFileHandlesRecursively(options.dirHandle)
+	await scanFiles(handles, options.dirId, options.action === 'directory-add')
 }
