@@ -1,4 +1,5 @@
-import fc, { type Arbitrary, type Command } from 'fast-check'
+import type { Arbitrary, Command } from 'fast-check'
+import * as fc from 'fast-check'
 import { expect } from 'vitest'
 import type {
 	QueueEntry,

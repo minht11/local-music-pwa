@@ -29,7 +29,7 @@ export const useTrackDragController = ({
 	onStart,
 }: UseTrackDragControllerOptions) => {
 	const scrollTarget = useScrollTarget()
-	let drag = $state<DragState | null>(null)
+	let drag = $state.deep<DragState | null>(null)
 
 	let activePointerId: number | null = null
 	let pointerOffsetY = 0

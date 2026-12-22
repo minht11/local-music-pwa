@@ -19,12 +19,13 @@ src/
 │   ├── components/    # Reusable UI components
 │   ├── audio/         # Web Audio playback engine (mediabunny, gapless, EQ)
 │   ├── stores/        # Global state (main, player, dialogs)
-│   ├── db/            # IndexedDB setup, change events, reactive queries
+│   ├── db/            # IndexedDB setup, change events, reactive queries; db/testing/ for test helpers
 │   ├── library/       # Library operations (scanning, playlists, queries)
-│   ├── helpers/       # Utility functions
+│   ├── helpers/       # Utilities with no database access; pure functions in helpers/utils/
 │   └── attachments/   # Svelte element attachments (ripple, tooltip)
-tests/                 # Vitest with fake-indexeddb; clearDatabaseStores in tests/shared.ts
 ```
+
+Tests are colocated in `__tests__/` folders next to the code they cover (Vitest + fake-indexeddb). Reset the database between tests with `clearDatabaseStores` from `#lib/db/testing/test-helpers.ts`.
 
 ## Design System & Styling
 

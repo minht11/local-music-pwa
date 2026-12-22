@@ -9,9 +9,6 @@ export type {
 } from './types.ts'
 
 /** @public */
-export type TrackParsedFn = (totalParsedCount: number) => void
-
-/** @public */
 export const startTrackScannerWorker = (
 	options: TracksScanOptions,
 	progress: (data: TracksScanResult) => void,
@@ -25,7 +22,10 @@ export const startTrackScannerWorker = (
 
 	const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
 
-	worker.addEventListener('error', reject)
+	worker.addEventListener('error', (event) => {
+		worker.terminate()
+		reject(new Error('Tracks scan failed', { cause: event }))
+	})
 	worker.addEventListener('message', ({ data }: MessageEvent<TracksScanMessage>) => {
 		if (data.finished) {
 			worker.terminate()

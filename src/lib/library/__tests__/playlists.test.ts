@@ -5,7 +5,7 @@ import {
 	clearDatabaseStores,
 	dbGetAllAndExpectLength,
 	expectToBeDefined,
-} from '#lib/helpers/test-helpers.ts'
+} from '#lib/db/testing/test-helpers.ts'
 import {
 	createPlaylist,
 	dbAddTracksToPlaylistsWithTx,

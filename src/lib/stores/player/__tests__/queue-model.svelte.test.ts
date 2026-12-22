@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { QueueStore } from '#lib/stores/player/queue.svelte.ts'
 import { actualUpcoming, queueCommandSequences, type RealQueue } from './queue-model-commands.ts'
@@ -58,8 +58,8 @@ describe('QueueStore deterministic model', () => {
 		}
 	})
 
-	it('matches the reference model for generated command sequences', () => {
-		fc.assert(
+	it('matches the reference model for generated command sequences', async () => {
+		await fc.assert(
 			fc.property(queueCommandSequences, (commands) => {
 				const randomSpy = vi.spyOn(Math, 'random')
 				let queue!: QueueStore

@@ -169,8 +169,7 @@ const libraryConfigMap = {
 } satisfies LibraryConfigMap
 
 type LibraryCachedValue<Store extends LibraryStoreName = LibraryStoreName> =
-	| LibraryValue<Store>
-	| Promise<LibraryValue<Store> | undefined>
+	LibraryValue<Store> | Promise<LibraryValue<Store> | undefined>
 
 class LibraryValueCache {
 	#cache = new WeakLRUCache<CacheKey<LibraryStoreName>, LibraryCachedValue<LibraryStoreName>>({
@@ -185,10 +184,10 @@ class LibraryValueCache {
 		key: CacheKey<Store>,
 		value: LibraryCachedValue<Store> | undefined,
 	) {
-		if (value) {
-			this.#cache.setValue(key, value)
-		} else {
+		if (value === undefined) {
 			this.delete(key)
+		} else {
+			this.#cache.setValue(key, value)
 		}
 	}
 

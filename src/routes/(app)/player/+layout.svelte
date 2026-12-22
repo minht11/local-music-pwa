@@ -18,10 +18,10 @@
 	import ScrollContainer from '#lib/components/ScrollContainer.svelte'
 	import Slider from '#lib/components/Slider.svelte'
 	import Tabs from '#lib/components/Tabs.svelte'
-	import { initPageQueries } from '#lib/db/query/page-query.svelte.js'
+	import { initPageQueries } from '#lib/db/query/page-query.svelte.ts'
 	import { formatArtists, getItemLanguage } from '#lib/helpers/utils/text.ts'
-	import { clearPlayHistory } from '#lib/library/play-history-actions.js'
-	import type { BuiltinEqPresetKey } from '#lib/stores/player/equalizer.svelte.ts'
+	import { clearPlayHistory } from '#lib/library/play-history-actions.ts'
+	import { getEqPresetLabel } from '#lib/stores/player/equalizer.svelte.ts'
 	import HistoryList from './HistoryList.svelte'
 	import { getLayoutProps } from './layout-props.ts'
 	import QueueList from './QueueList.svelte'
@@ -47,23 +47,7 @@
 		isAudioControlsOpen = !isAudioControlsOpen
 	}
 
-	const equalizerPresetLabel = $derived.by(() => {
-		const labels: Record<BuiltinEqPresetKey, string> = {
-			flat: m.equalizerPresetFlat(),
-			bassBoost: m.equalizerPresetBassBoost(),
-			trebleBoost: m.equalizerPresetTrebleBoost(),
-			rock: m.equalizerPresetRock(),
-			pop: m.equalizerPresetPop(),
-			jazz: m.equalizerPresetJazz(),
-			classical: m.equalizerPresetClassical(),
-			electronic: m.equalizerPresetElectronic(),
-			acoustic: m.equalizerPresetAcoustic(),
-		}
-
-		const preset = player.equalizer.selectedPreset
-
-		return preset ? labels[preset] : m.equalizerPresetCustom()
-	})
+	const equalizerPresetLabel = $derived(getEqPresetLabel(player.equalizer.selectedPreset))
 </script>
 
 {#snippet playerSnippet()}
@@ -71,13 +55,15 @@
 		class={[
 			layoutMode === 'both' && 'w-100 2xl:w-[28dvw]',
 			layoutMode === 'list' && 'mx-auto w-full',
-			'player-content safe-area-x z-0 grow items-center gap-x-6 overflow-clip bg-secondaryContainerVariant pb-6',
+			'player-content z-0 grow items-center gap-x-6 overflow-clip bg-secondaryContainerVariant safe-area-x pb-6',
 			isCompactVertical && !isCompactHorizontal && 'player-content-horizontal',
 		]}
 	>
 		<div
 			class={[
-				isCompactVertical && !isCompactHorizontal ? 'absolute top-(--safe-area-inset-top) left-0 h-14' : 'h-16',
+				isCompactVertical && !isCompactHorizontal
+					? 'absolute top-(--safe-area-inset-top) left-0 h-14'
+					: 'h-16',
 				'relative flex w-full items-center justify-between gap-2 px-4 [grid-area:header]',
 			]}
 		>
@@ -89,9 +75,11 @@
 		</div>
 
 		<div class="player-artwork-section h-full w-full px-4 [grid-area:artwork]">
-			<PlayerArtwork
-				class="h-full max-h-90 w-max max-w-full place-self-center rounded-3xl bg-onSecondary active-view-player:view-name-[pl-artwork]"
-			/>
+			<div class="player-artwork-slot">
+				<PlayerArtwork
+					class="rounded-3xl bg-onSecondary active-view-player:view-name-[pl-artwork]"
+				/>
+			</div>
 
 			<div class="flex min-h-18 w-full shrink-0 items-center">
 				{#if activeTrack}
@@ -290,6 +278,19 @@
 		display: grid;
 		grid-template-rows: minmax(0, 1fr) max-content;
 		gap: --spacing(4);
+	}
+
+	/* Largest square that fits the slot. Container units, not percentage height with
+	aspect-ratio, which Firefox resolves from the unclamped height and renders off-center. */
+	.player-artwork-slot {
+		container-type: size;
+		display: grid;
+		place-items: center;
+		min-height: 0;
+
+		& > :global(*) {
+			width: min(100cqw, 100cqh, --spacing(90));
+		}
 	}
 
 	.controls-switcher {

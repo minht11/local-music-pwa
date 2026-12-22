@@ -1,15 +1,15 @@
 /** @public */
 export class SerialQueue {
-	#chain = Promise.resolve()
+	#chain: Promise<unknown> = Promise.resolve()
 
-	enqueue(promiseFn: () => Promise<void>): Promise<void> {
+	enqueue<T>(promiseFn: () => Promise<T>): Promise<T> {
 		const result = this.#chain.then(promiseFn)
 		this.#chain = result.catch(() => {})
 
 		return result
 	}
 
-	drain(): Promise<void> {
-		return this.#chain
+	async drain(): Promise<void> {
+		await this.#chain
 	}
 }

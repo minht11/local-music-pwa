@@ -4,11 +4,11 @@
 	import { page } from '$app/state'
 	import type { RouteId } from '$app/types'
 	import { ripple } from '#lib/attachments/ripple.ts'
+	import { formatNameOrUnknown } from '#lib/helpers/utils/text.ts'
 	import {
 		createManagedArtwork,
 		getAlbumManagedArtworkSource,
-	} from '#lib/helpers/create-managed-artwork.svelte.ts'
-	import { formatNameOrUnknown } from '#lib/helpers/utils/text.ts'
+	} from '#lib/library/create-managed-artwork.svelte.ts'
 	import { dbGetAlbumTracksIdsByName, dbGetArtistTracksIdsByName } from '#lib/library/get/ids.ts'
 	import type { AlbumData, ArtistData } from '#lib/library/get/value.ts'
 	import { createLibraryValueQuery } from '#lib/library/get/value-queries.ts'

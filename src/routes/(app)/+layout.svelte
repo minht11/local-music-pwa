@@ -144,14 +144,16 @@
 {@render children()}
 
 <div
-	class="page-overlay-container safe-area-x pointer-events-none fixed inset-x-0 grid gap-y-2 overflow-hidden"
+	class="page-overlay-container pointer-events-none fixed inset-x-0 grid gap-y-2 overflow-hidden safe-area-x"
 >
 	<SnackbarRenderer />
 
 	<div
 		bind:clientHeight={footerHeight}
-		class="persistent-footer col-[1/6] grid grid-cols-subgrid gap-y-2 pb-(--safe-area-max-inset-bottom)"
-		class:has-bottom-navigation={isBottomNavShown}
+		class={[
+			'persistent-footer col-[1/6] grid grid-cols-subgrid gap-y-2 pb-(--safe-area-max-inset-bottom)',
+			isBottomNavShown && 'has-bottom-navigation',
+		]}
 	>
 		{#if !page.data.noPlayerOverlay}
 			<PlayerOverlay class="overlay-content col-[2/5] mb-2" />

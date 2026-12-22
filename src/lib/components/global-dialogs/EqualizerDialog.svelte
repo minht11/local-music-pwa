@@ -5,7 +5,7 @@
 	import Separator from '#lib/components/Separator.svelte'
 	import Slider from '#lib/components/Slider.svelte'
 	import Switch from '#lib/components/Switch.svelte'
-	import type { BuiltinEqPresetKey } from '#lib/stores/player/equalizer.svelte.ts'
+	import { BUILTIN_EQ_PRESETS, getEqPresetLabel } from '#lib/stores/player/equalizer.svelte.ts'
 
 	export interface EqualizerDialogProps {
 		open: DialogOpenAccessor<boolean>
@@ -17,18 +17,6 @@
 
 	const player = usePlayer()
 	const eq = $derived(player.equalizer)
-
-	const presets: [BuiltinEqPresetKey, string][] = [
-		['flat', m.equalizerPresetFlat()],
-		['bassBoost', m.equalizerPresetBassBoost()],
-		['trebleBoost', m.equalizerPresetTrebleBoost()],
-		['rock', m.equalizerPresetRock()],
-		['pop', m.equalizerPresetPop()],
-		['jazz', m.equalizerPresetJazz()],
-		['classical', m.equalizerPresetClassical()],
-		['electronic', m.equalizerPresetElectronic()],
-		['acoustic', m.equalizerPresetAcoustic()],
-	]
 </script>
 
 <Dialog {open} class="[--dialog-width:--spacing(160)]">
@@ -45,7 +33,7 @@
 			<Separator />
 
 			<div class="mb-2 flex gap-2 overflow-x-auto px-6 pt-4 pb-4">
-				{#each presets as [preset, label]}
+				{#each BUILTIN_EQ_PRESETS as preset}
 					<button
 						type="button"
 						class={[
@@ -56,7 +44,7 @@
 						]}
 						onclick={() => eq.applyPreset(preset)}
 					>
-						{label}
+						{getEqPresetLabel(preset)}
 					</button>
 				{/each}
 			</div>

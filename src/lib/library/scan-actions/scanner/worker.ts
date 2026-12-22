@@ -11,7 +11,8 @@ self.addEventListener('message', async (event: MessageEvent<TracksScanOptions>) 
 	try {
 		await workerAction(options)
 	} catch (err) {
-		self.postMessage({ finished: true, count: { newlyImported: 0, current: 0, total: 0 } })
 		console.error('[scanner worker]', err)
+		// A rejected promise doesn't reach the `error` listener of the page on its own.
+		self.reportError(err)
 	}
 })

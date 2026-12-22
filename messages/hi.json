@@ -19,6 +19,7 @@
 	"cancel": "रद्द करें",
 	"created": "बनाया गया",
 	"description": "विवरण",
+	"directoryIsAlreadyIncluded": "\"{name}\" आपकी लाइब्रेरी में पहले से मौजूद है।",
 	"directoryIsIncludedInParent": "\"{newDir}\" आपकी लाइब्रेरी में पहले से मौजूद \"{existingDir}\" की उप-निर्देशिका है। आपको इसे दोबारा जोड़ने की आवश्यकता नहीं है।",
 	"dismiss": "खारिज करें",
 	"duration": "अवधि",

@@ -19,6 +19,7 @@
 	"cancel": "取消",
 	"created": "建立時間",
 	"description": "描述",
+	"directoryIsAlreadyIncluded": "「{name}」已經在您的媒體庫中。",
 	"directoryIsIncludedInParent": "「{newDir}」是「{existingDir}」的子目錄，而「{existingDir}」已經在您的媒體庫中。您無需再次新增。",
 	"dismiss": "忽略",
 	"duration": "時長",

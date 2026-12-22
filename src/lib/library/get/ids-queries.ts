@@ -63,9 +63,7 @@ const keysListDatabaseChangeHandler = <Store extends LibraryStoreName>(
 					return value
 				}
 
-				value.splice(index, 1)
-
-				return value
+				return value.toSpliced(index, 1)
 			})
 		}
 	}

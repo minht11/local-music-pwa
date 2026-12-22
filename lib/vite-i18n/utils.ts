@@ -29,11 +29,11 @@ export const readJsonFile = async <CrashIfNotFound extends boolean = true>(
 		throw error
 	}
 
-	const json = JSON.parse(content)
+	const json = JSON.parse(content) as Record<string, string>
 
 	delete json.$schema
 
-	return json
+	return json as JsonFileResult<CrashIfNotFound>
 }
 
 const validKeyRegex = /^[a-zA-Z_$][0-9a-zA-Z_$]*$/

@@ -14,11 +14,11 @@
 	} from '#lib/components/tracks/track-rows.svelte.ts'
 	import type { TrackRowLocator } from '#lib/components/tracks/use-track-menu-items.ts'
 	import { initPageQueries } from '#lib/db/query/page-query.svelte.ts'
+	import { formatArtists, formatNameOrUnknown } from '#lib/helpers/utils/text.ts'
 	import {
 		createManagedArtwork,
 		getAlbumManagedArtworkSource,
-	} from '#lib/helpers/create-managed-artwork.svelte.ts'
-	import { formatArtists, formatNameOrUnknown } from '#lib/helpers/utils/text.ts'
+	} from '#lib/library/create-managed-artwork.svelte.ts'
 	import type { AlbumData, TrackData } from '#lib/library/get/value.ts'
 	import {
 		FAVORITE_PLAYLIST_ID,

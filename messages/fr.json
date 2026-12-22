@@ -15,6 +15,7 @@
 	"cancel": "Annuler",
 	"created": "Créé",
 	"description": "Description",
+	"directoryIsAlreadyIncluded": "« {name} » est déjà dans votre bibliothèque.",
 	"directoryIsIncludedInParent": "« {newDir} » est un sous-dossier de « {existingDir} » qui est déjà dans votre bibliothèque. Vous n’avez pas besoin de l’ajouter à nouveau.",
 	"dismiss": "Fermer",
 	"duration": "Durée",

@@ -20,7 +20,7 @@ type BooleanProps = {
 }[AppDialogKey]
 
 export class DialogsStore {
-	#stateMap: StateMap = $state({})
+	#stateMap: StateMap = $state.deep({})
 
 	/** Returning new object each time is fine since components are rendered only once on app load */
 	// biome-ignore lint/suspicious/noExplicitAny: dialog component fails to infer it

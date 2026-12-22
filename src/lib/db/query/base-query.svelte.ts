@@ -1,4 +1,5 @@
 import { assign } from '#lib/helpers/utils/assign.ts'
+import { wait } from '#lib/helpers/utils/wait.ts'
 import { type DatabaseChangeDetailsList, onDatabaseChange } from '../events.ts'
 
 export type QueryStatus = 'loading' | 'loaded' | 'error'
@@ -55,18 +56,25 @@ export interface QueryBaseOptions<K extends QueryKey, Result> {
 	onDatabaseChange?: DatabaseChangeHandler<Result>
 }
 
-export type QueryStateInternal<Result> = Omit<QueryResult<Result>, 'loading'>
+/** `value` is not deeply reactive, so it must be replaced instead of changed in place. */
+export class QueryState<Result> {
+	status: QueryStatus = $state('loading')
+	value: Result | undefined = $state.raw()
+	error: unknown = $state.raw()
+}
+
+/** Minimum time between refetches caused by database changes. */
+const REFETCH_INTERVAL_MS = 100
 
 export class QueryImpl<K extends QueryKey, Result> {
-	state: QueryStateInternal<Result> = $state({
-		status: 'loading',
-		error: undefined,
-		value: undefined,
-	})
+	readonly state = new QueryState<Result>()
 
 	resolvedKey: QueryKeyPrimitiveValue | undefined = undefined
 
 	#abortController: AbortController | undefined = undefined
+
+	#isRefetching = false
+	#needsRefetch = false
 
 	options: QueryBaseOptions<K, Result>
 
@@ -134,6 +142,27 @@ export class QueryImpl<K extends QueryKey, Result> {
 		return this.#loadWithKey(key, normalizedKey)
 	}
 
+	/**
+	 * Bulk writes, such as a library scan, can request a refetch for every changed item. The first
+	 * request runs immediately, those made while it is running are merged into a single refetch.
+	 */
+	#refetch = async (): Promise<void> => {
+		this.#needsRefetch = true
+		if (this.#isRefetching) {
+			return
+		}
+
+		this.#isRefetching = true
+		try {
+			while (this.#needsRefetch) {
+				this.#needsRefetch = false
+				await Promise.all([this.load(), wait(REFETCH_INTERVAL_MS)])
+			}
+		} finally {
+			this.#isRefetching = false
+		}
+	}
+
 	setupListeners = (): void => {
 		$effect(() => {
 			const key = this.#getKey()
@@ -161,23 +190,24 @@ export class QueryImpl<K extends QueryKey, Result> {
 
 							this.#setLoadedState(value as Result, normalizeKey(this.#getKey()))
 						},
-						refetch: async () => {
-							await this.load()
+						refetch: () => {
+							void this.#refetch()
 						},
 					})
 				}),
 			)
 			return () => {
 				stopListening()
+				this.#needsRefetch = false
 			}
 		})
 	}
 }
 
 export class QueryResultBox<Result> {
-	#state: QueryStateInternal<Result>
+	#state: QueryState<Result>
 
-	constructor(state: QueryStateInternal<Result>) {
+	constructor(state: QueryState<Result>) {
 		this.#state = state
 	}
 

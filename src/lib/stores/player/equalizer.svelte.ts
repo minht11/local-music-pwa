@@ -12,6 +12,24 @@ export type BuiltinEqPresetKey =
 	| 'electronic'
 	| 'acoustic'
 
+const EQ_PRESET_LABELS: Record<BuiltinEqPresetKey, () => string> = {
+	flat: () => m.equalizerPresetFlat(),
+	bassBoost: () => m.equalizerPresetBassBoost(),
+	trebleBoost: () => m.equalizerPresetTrebleBoost(),
+	rock: () => m.equalizerPresetRock(),
+	pop: () => m.equalizerPresetPop(),
+	jazz: () => m.equalizerPresetJazz(),
+	classical: () => m.equalizerPresetClassical(),
+	electronic: () => m.equalizerPresetElectronic(),
+	acoustic: () => m.equalizerPresetAcoustic(),
+}
+
+export const BUILTIN_EQ_PRESETS = Object.keys(EQ_PRESET_LABELS) as BuiltinEqPresetKey[]
+
+/** `null` means the bands no longer match any built-in preset. */
+export const getEqPresetLabel = (preset: BuiltinEqPresetKey | null): string =>
+	preset ? EQ_PRESET_LABELS[preset]() : m.equalizerPresetCustom()
+
 const EQ_PRESET_GAINS: Record<BuiltinEqPresetKey, readonly number[]> = {
 	flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 	bassBoost: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0],
@@ -31,7 +49,8 @@ export class EqualizerStore {
 	readonly #graph: AudioGraph
 
 	enabled: boolean = $state(false)
-	bands: number[] = $state([...EQ_PRESET_GAINS.flat])
+	/** Replaced on every change, because `persist` does not track changes inside a value. */
+	bands: readonly number[] = $state.raw([...EQ_PRESET_GAINS.flat])
 	selectedPreset: BuiltinEqPresetKey | null = $state('flat')
 
 	constructor(graph: AudioGraph) {
@@ -61,7 +80,7 @@ export class EqualizerStore {
 	}
 
 	setBand(index: number, gain: number): void {
-		this.bands[index] = gain
+		this.bands = this.bands.with(index, gain)
 		this.selectedPreset = null
 	}
 
