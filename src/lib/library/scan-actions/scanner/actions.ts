@@ -84,12 +84,7 @@ const scanFiles = async (handles: FileEntity[], directoryId: number, isNewDirect
 	// After importing is done, we remove tracks that were not scanned
 	// meaning they do not exist in the actual FS anymore
 	const tracksIdsInDirectory = await db.getAllKeysFromIndex('tracks', 'directory', directoryId)
-	const tracksToRemove: number[] = []
-	for (const trackId of tracksIdsInDirectory) {
-		if (!scannedTracksIds.has(trackId)) {
-			tracksToRemove.push(trackId)
-		}
-	}
+	const tracksToRemove = tracksIdsInDirectory.filter((trackId) => !scannedTracksIds.has(trackId))
 	await dbRemoveTracks(tracksToRemove).catch(console.warn)
 
 	tracker.finish()
