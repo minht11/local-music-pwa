@@ -679,7 +679,7 @@ async fn run_ytdlp_download(
                     let _ = stderr_app.emit("discovery://download-progress", progress);
                 }
                 buf.push_str(&line);
-                buf.push('\\n');
+                buf.push('\n');
             }
         }
         buf
