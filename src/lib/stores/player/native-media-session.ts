@@ -33,6 +33,9 @@ type TauriWindow = Window & {
 const getTauri = () => (window as TauriWindow).__TAURI__
 let artworkCacheSource: string | undefined
 let artworkCacheData: { data: string; mimeType: string } | undefined
+// Preserve the last valid cover for each track when later playback-position
+// updates temporarily arrive without an artwork source.
+const artworkByTrack = new Map<string, { data: string; mimeType: string }>()
 let updateGeneration = 0
 
 type NativeOperation = {
@@ -84,6 +87,7 @@ const blobToBase64 = async (blob: Blob): Promise<string> => {
 export const updateNativeMediaSession = async (
 	payload: Omit<NativeMediaPayload, 'artworkData' | 'artworkMimeType' | 'generation'>,
 	artworkSource?: string,
+	trackKey = payload.title + '\\u0000' + payload.artist,
 ): Promise<void> => {
 	const tauri = getTauri()
 	const invoke = tauri?.core?.invoke
@@ -106,6 +110,12 @@ export const updateNativeMediaSession = async (
 						}
 						artworkCacheSource = artworkSource
 						artworkCacheData = artwork
+						artworkByTrack.set(trackKey, artwork)
+						while (artworkByTrack.size > 100) {
+							const oldestTrackKey = artworkByTrack.keys().next().value
+							if (oldestTrackKey === undefined) break
+							artworkByTrack.delete(oldestTrackKey)
+						}
 					}
 				}
 			} catch {
@@ -113,6 +123,7 @@ export const updateNativeMediaSession = async (
 			}
 		}
 	}
+	if (!artwork) artwork = artworkByTrack.get(trackKey)
 	if (generation !== updateGeneration) return
 
 	await enqueueNativeOperation(invoke, {
