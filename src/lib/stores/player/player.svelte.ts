@@ -66,7 +66,6 @@ export class PlayerStore {
 	#removeOfflineListener: (() => void) | undefined
 	#removeDiscordSettingListener: (() => void) | undefined
 	readonly #discordArtworkByTrack = new Map<number, string>()
-	readonly #discordArtworkLookupInFlight = new Set<number>()
 	readonly #discordArtworkLookupAttempted = new Set<number>()
 	readonly #externalTracks = new SvelteMap<
 		number,
@@ -890,7 +889,11 @@ export class PlayerStore {
 			(track.uuid.startsWith('discovery:youtube:') ? track.uuid.slice('discovery:youtube:'.length) : undefined)
 		if (!artworkUrl && videoId && !this.#discordArtworkLookupAttempted.has(track.id)) {
 			this.#discordArtworkLookupAttempted.add(track.id)
-			this.#discordArtworkLookupInFlight.add(track.id)
+			while (this.#discordArtworkLookupAttempted.size > 100) {
+				const oldestTrackId = this.#discordArtworkLookupAttempted.values().next().value
+				if (oldestTrackId === undefined) break
+				this.#discordArtworkLookupAttempted.delete(oldestTrackId)
+			}
 			void resolveInnerTubeMetadata(videoId, track.name, track.artists?.filter(Boolean).join(', ') || '')
 				.then((metadata) => {
 					const albumCover = metadata.thumbnail
@@ -902,7 +905,6 @@ export class PlayerStore {
 					}
 				})
 				.catch(() => {})
-				.finally(() => this.#discordArtworkLookupInFlight.delete(track.id))
 		}
 		void updateDiscordPresence({
 			title: track.name || 'Unknown title',
