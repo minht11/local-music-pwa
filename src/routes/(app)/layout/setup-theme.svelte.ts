@@ -1,5 +1,4 @@
 import { isSafari } from '#lib/helpers/utils/ua.ts'
-import { getPrimaryColor, SMALL_ARTWORK_IMAGE_WIDTH } from '#lib/library/scan-actions/scanner/steps/image-primary-color.ts'
 
 const artworkColorCache = new Map<string, number>()
 
@@ -12,6 +11,9 @@ const getArtworkPrimaryColor = async (src: string): Promise<number | undefined> 
 		if (!response.ok) return undefined
 
 		const bitmap = await createImageBitmap(await response.blob())
+		const { getPrimaryColor, SMALL_ARTWORK_IMAGE_WIDTH } = await import(
+			'#lib/library/scan-actions/scanner/steps/image-primary-color.ts'
+		)
 		try {
 			const canvas = document.createElement('canvas')
 			canvas.width = SMALL_ARTWORK_IMAGE_WIDTH
