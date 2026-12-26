@@ -69,7 +69,7 @@ pub fn discord_presence_update(
     // Discord can fetch public HTTPS artwork URLs directly. Never send local blob/file URLs.
     let artwork_url = payload.artwork_url.as_deref()
         .map(str::trim)
-        .filter(|url| url.starts_with("https://") && url.len() <= 2048);
+        .filter(|url| url.starts_with("https://") && url.len() <= 300);
     let mut assets = Assets::new();
     if let Some(url) = artwork_url {
         assets = assets.large_image(url).large_text(title);
