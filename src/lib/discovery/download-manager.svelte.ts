@@ -326,7 +326,7 @@ class DiscoveryDownloadManager {
 			})
 
 			const verified = await db.get('tracks', trackId)
-			if (!verified || (verified.file instanceof Blob && verified.file.size === 0)) {
+			if (!verified || !(verified.file instanceof Blob) || verified.file.size === 0) {
 				throw new Error('The downloaded track could not be verified in your local library.')
 			}
 
