@@ -106,9 +106,10 @@ export class MediaSessionController {
 				}
 
 				const fallbackArtworkSrc = new URL('/icons/adi-music.svg', location.origin).toString()
+				const artworkSrc = player.artworkSrc
 				// artworkSrc is the resolved, cached image (often an embedded or
-					// iTunes cover). Do not reject it just because the source metadata
-					// URL still points at a YouTube thumbnail.
+				// iTunes cover). Do not reject it just because the source metadata
+				// URL still points at a YouTube thumbnail.
 				const candidateArtworkSrc = artworkSrc || track.artworkUrl
 				let isVideoThumbnail = false
 				if (candidateArtworkSrc) {
