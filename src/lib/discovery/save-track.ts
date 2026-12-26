@@ -96,19 +96,19 @@ export const saveDiscoveryTrack = async (item: DiscoveryDownload): Promise<numbe
 		if (item.audioData && (!(existing.file instanceof Blob) || existing.file.size === 0)) {
 			const audio = decodeAudio(item.audioData, item.mimeType)
 			if (audio.size === 0) {
-				throw new Error('The downloaded audio data is empty.');
+			throw new Error('The downloaded audio data is empty.')
 			}
 			if (audio.size > 300 * 1024 * 1024) {
-				throw new Error('This track is too large to store in the offline library.');
+			throw new Error('This track is too large to store in the offline library.')
 			}
-				const file = new File(
-					[audio],
-					`${safeFilePart(item.artist)} - ${safeFilePart(item.name)} [${safeFilePart(item.id)}].${item.extension}`,
-					{ type: item.mimeType, lastModified: Date.now() },
-				)
-				nextFile = file
-				nextFileName = file.name
-				nextFormat = { codec: item.extension.toUpperCase() }
+			const file = new File(
+				[audio],
+				`${safeFilePart(item.artist)} - ${safeFilePart(item.name)} [${safeFilePart(item.id)}].${item.extension}`,
+				{ type: item.mimeType, lastModified: Date.now() },
+			)
+			nextFile = file
+			nextFileName = file.name
+			nextFormat = { codec: item.extension.toUpperCase() }
 		}
 
 		const updated: UnknownTrack = {
