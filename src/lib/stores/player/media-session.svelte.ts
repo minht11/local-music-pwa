@@ -106,17 +106,31 @@ export class MediaSessionController {
 				}
 
 				const fallbackArtworkSrc = new URL('/icons/adi-music.svg', location.origin).toString()
-				const artworkSrc = player.artworkSrc
+				// artworkSrc is the resolved, cached image (often an embedded or
+					// iTunes cover). Do not reject it just because the source metadata
+					// URL still points at a YouTube thumbnail.
+				const candidateArtworkSrc = artworkSrc || track.artworkUrl
 				let isVideoThumbnail = false
-				if (track.artworkUrl) {
+				if (candidateArtworkSrc) {
 					try {
-						const host = new URL(track.artworkUrl).hostname
-						isVideoThumbnail = host === 'i.ytimg.com' || host.endsWith('.ytimg.com')
+						const host = new URL(candidateArtworkSrc).hostname.toLowerCase()
+						isVideoThumbnail =
+							host === 'i.ytimg.com' ||
+							host.endsWith('.ytimg.com') ||
+							host === 'youtube.com' ||
+							host.endsWith('.youtube.com') ||
+							host === 'googlevideo.com' ||
+							host.endsWith('.googlevideo.com') ||
+							host === 'googleusercontent.com' ||
+							host.endsWith('.googleusercontent.com') ||
+							host === 'ggpht.com' ||
+							host.endsWith('.ggpht.com')
 					} catch {
-						isVideoThumbnail = true
+						// Blob URLs and other browser-local artwork are valid sources.
+						isVideoThumbnail = false
 					}
 				}
-				const coverSrc = artworkSrc && !isVideoThumbnail ? artworkSrc : fallbackArtworkSrc
+				const coverSrc = candidateArtworkSrc && !isVideoThumbnail ? candidateArtworkSrc : fallbackArtworkSrc
 				ms.metadata = new MediaMetadata({
 					title: track.name,
 					artist: formatArtists(track.artists),
@@ -143,13 +157,28 @@ export class MediaSessionController {
 				return
 			}
 
+			// Prefer the resolved in-app artwork (embedded/cached/iTunes). The
+			// metadata URL can remain a YouTube thumbnail even after the correct
+			// image has been resolved into artworkSrc.
+			const candidateArtworkSrc = artworkSrc || track.artworkUrl
 			let isVideoThumbnail = false
-			if (track.artworkUrl) {
+			if (candidateArtworkSrc) {
 				try {
-					const host = new URL(track.artworkUrl).hostname
-					isVideoThumbnail = host === 'i.ytimg.com' || host.endsWith('.ytimg.com')
+					const host = new URL(candidateArtworkSrc).hostname.toLowerCase()
+					isVideoThumbnail =
+						host === 'i.ytimg.com' ||
+						host.endsWith('.ytimg.com') ||
+						host === 'youtube.com' ||
+						host.endsWith('.youtube.com') ||
+						host === 'googlevideo.com' ||
+						host.endsWith('.googlevideo.com') ||
+						host === 'googleusercontent.com' ||
+						host.endsWith('.googleusercontent.com') ||
+						host === 'ggpht.com' ||
+						host.endsWith('.ggpht.com')
 				} catch {
-					isVideoThumbnail = true
+					// Blob URLs are local resolved artwork, not YouTube video frames.
+					isVideoThumbnail = false
 				}
 			}
 
@@ -163,7 +192,7 @@ export class MediaSessionController {
 						positionSeconds: currentTime,
 						playing,
 					},
-					isVideoThumbnail ? undefined : artworkSrc,
+					isVideoThumbnail ? undefined : candidateArtworkSrc,
 				).catch(() => {})
 			})
 		})
