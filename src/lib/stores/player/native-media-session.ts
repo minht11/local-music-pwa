@@ -98,6 +98,7 @@ export const updateNativeMediaSession = async (
 	if (artworkSource) {
 		if (artworkCacheSource === artworkSource && artworkCacheData) {
 			artwork = artworkCacheData
+			artworkByTrack.set(trackKey, artwork)
 		} else {
 			try {
 				const response = await fetch(artworkSource)
