@@ -86,7 +86,9 @@ pub fn discord_presence_update(
     let mut activity = Activity::new()
         .name(artist_name)
         .activity_type(ActivityType::Listening)
-        .status_display_type(StatusDisplayType::Name)
+        // "Name" renders the registered application name. "State" makes the
+        // artist the visible "Listening to …" headline instead.
+        .status_display_type(StatusDisplayType::State)
         .details(details)
         .state(state_text)
         .assets(assets);

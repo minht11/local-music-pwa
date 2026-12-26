@@ -70,6 +70,8 @@ export interface YtdlpDownloadOptions {
 	album?: string
 	year?: string
 	genre?: string
+	/** Verified album-art URL; YouTube video thumbnails are deliberately excluded. */
+	artworkUrl?: string
 	format?: YtdlpAudioFormat
 	saveToMusicDir?: boolean
 }

@@ -21,7 +21,56 @@ const invoke = <T>(command: string, args?: Record<string, unknown>): Promise<T> 
 export const isDiscordPresenceEnabled = () =>
 	typeof window !== 'undefined' && window.localStorage.getItem('adi-music-discord-rpc') !== 'false'
 
-export const updateDiscordPresence = (payload: DiscordPresencePayload) =>
-	invoke<void>('discord_presence_update', { payload })
+// Tauri commands can finish out of order when artwork resolution and playback
+// state changes overlap. Coalesce position ticks and serialize IPC updates so an
+// older track can never overwrite the newest Rich Presence state.
+let pendingPayload: DiscordPresencePayload | null = null
+let clearPending = false
+let flushPromise: Promise<void> | null = null
 
-export const clearDiscordPresence = () => invoke<void>('discord_presence_clear')
+const flushPresenceQueue = (): Promise<void> => {
+	if (flushPromise) return flushPromise
+
+	flushPromise = (async () => {
+		let lastError: unknown
+		while (clearPending || pendingPayload !== null) {
+			if (clearPending) {
+				clearPending = false
+				try {
+					await invoke<void>('discord_presence_clear')
+				} catch (error) {
+					lastError = error
+				}
+				continue
+			}
+
+			const payload = pendingPayload
+			pendingPayload = null
+			if (!payload) continue
+			try {
+				await invoke<void>('discord_presence_update', { payload })
+			} catch (error) {
+				lastError = error
+			}
+		}
+		if (lastError) throw lastError
+	})().finally(() => {
+		flushPromise = null
+		// An update may have arrived between the final loop check and finally.
+		if (clearPending || pendingPayload !== null) void flushPresenceQueue().catch(() => {})
+	})
+
+	return flushPromise
+}
+
+export const updateDiscordPresence = (payload: DiscordPresencePayload): Promise<void> => {
+	pendingPayload = payload
+	clearPending = false
+	return flushPresenceQueue()
+}
+
+export const clearDiscordPresence = (): Promise<void> => {
+	pendingPayload = null
+	clearPending = true
+	return flushPresenceQueue()
+}

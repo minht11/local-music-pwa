@@ -1,6 +1,7 @@
 mod innertube;
 mod discord;
 mod ytdlp;
+mod native_media;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -235,10 +236,13 @@ pub fn run() {
             download_track,
             download_track_bytes,
             discord::discord_presence_update,
-            discord::discord_presence_clear
+            discord::discord_presence_clear,
+            native_media::native_media_update,
+            native_media::native_media_clear
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            app.manage(native_media::NativeMediaSession::new(&handle));
             tauri::async_runtime::spawn(async move {
                 use tauri_plugin_updater::UpdaterExt;
                 if let Ok(updater) = handle.updater() {

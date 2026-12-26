@@ -48,6 +48,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
       - name: Build desktop app

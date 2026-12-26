@@ -259,6 +259,9 @@ class DiscoveryDownloadManager {
 						album: resolvedSong.album === 'Single' ? undefined : resolvedSong.album,
 						year: resolvedSong.year,
 						genre: resolvedSong.genre,
+						// Only the album-art URL is forwarded. The native downloader rejects
+						// YouTube video thumbnails before embedding artwork in audio files.
+						artworkUrl: resolvedSong.artwork,
 						format: options.format ?? this.preferredFormat,
 						saveToMusicDir: options.saveToMusicDir ?? true,
 					})

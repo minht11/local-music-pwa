@@ -19,6 +19,7 @@ tauri-plugin-updater = "2"
 tauri-plugin-localhost = "2"
 portpicker = "0.1"
 discord-rich-presence = "1.1.0"
+souvlaki = "0.9.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

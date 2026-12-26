@@ -65,6 +65,7 @@ export class PlayerStore {
 	#removeDatabaseListener: (() => void) | undefined
 	#removeOfflineListener: (() => void) | undefined
 	#removeDiscordSettingListener: (() => void) | undefined
+	#disposed = false
 	readonly #discordArtworkByTrack = new Map<number, string>()
 	readonly #discordArtworkLookupAttempted = new Set<number>()
 	readonly #externalTracks = new SvelteMap<
@@ -429,7 +430,7 @@ export class PlayerStore {
 
 		const currentExternal = this.#currentExternalTrack()
 		const active = this.activeTrack
-		const videoId = currentExternal?.youtubeVideoId ?? (active?.uuid.startsWith('discovery:youtube:')
+		const videoId = currentExternal?.youtubeVideoId ?? (active?.uuid?.startsWith('discovery:youtube:')
 			? active.uuid.slice('discovery:youtube:'.length)
 			: undefined)
 		const radioTrack = currentExternal ?? (active && videoId
@@ -854,7 +855,7 @@ export class PlayerStore {
 		durationSeconds: number,
 	): void {
 		if (!isDesktopApp()) return
-		if (!isDiscordPresenceEnabled() || !track) {
+		if (this.#disposed || !isDiscordPresenceEnabled() || !track) {
 			try {
 				void clearDiscordPresence().catch(() => {})
 			} catch {
@@ -867,8 +868,19 @@ export class PlayerStore {
 		const candidateArtworkUrl = externalTrack?.artworkUrl || track.artworkUrl
 		const isVideoThumbnail = (url: string): boolean => {
 			try {
-				const host = new URL(url).hostname
-				return host === 'i.ytimg.com' || host.endsWith('.ytimg.com')
+				const host = new URL(url).hostname.toLowerCase()
+				return (
+					host === 'i.ytimg.com' ||
+					host.endsWith('.ytimg.com') ||
+					host === 'youtube.com' ||
+					host.endsWith('.youtube.com') ||
+					host === 'googlevideo.com' ||
+					host.endsWith('.googlevideo.com') ||
+					host === 'googleusercontent.com' ||
+					host.endsWith('.googleusercontent.com') ||
+					host === 'ggpht.com' ||
+					host.endsWith('.ggpht.com')
+				)
 			} catch {
 				return true
 			}
@@ -899,7 +911,7 @@ export class PlayerStore {
 					const albumCover = metadata.thumbnail
 					if (albumCover?.startsWith('https://') && albumCover.includes('mzstatic.com')) {
 						this.#discordArtworkByTrack.set(track.id, albumCover)
-						if (this.activeTrack?.id === track.id) {
+						if (!this.#disposed && this.activeTrack?.id === track.id) {
 							this.#publishDiscordPresence(this.activeTrack, this.playing, this.currentTime, this.duration)
 						}
 					}
@@ -938,10 +950,12 @@ export class PlayerStore {
 	}
 
 	dispose(): void {
+		this.#disposed = true
 		this.#publishDiscordPresence(null, false, 0, 0)
 		this.#removeDatabaseListener?.()
 		this.#removeOfflineListener?.()
 		this.#removeDiscordSettingListener?.()
+		this.#ms.dispose()
 		this.#controller.abort()
 		this.#graph.dispose()
 	}
