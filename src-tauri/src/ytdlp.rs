@@ -589,7 +589,7 @@ async fn run_ytdlp_download(
         "--newline".into(),
         "--progress".into(),
         "--progress-template".into(),
-        "download:download:%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s".into(),
+        "download:%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s".into(),
         "--print".into(),
         "after_move:filepath:%(filepath)s".into(),
         "--print".into(),
@@ -891,9 +891,9 @@ mod tests {
     fn parses_ytdlp_progress_template() {
         let parsed = parse_progress_line(
             "ApXoWvfEYVU",
-            "download: 45.2%|1572864|3479787|1.2MiB/s|00:02",
+            "download:45.2%|1572864|3479787|1.2MiB/s|00:02",
         )
-        .expect("should parse progress");
+        .expect("should parse the exact yt-dlp progress-template output");
         assert_eq!(parsed.video_id, "ApXoWvfEYVU");
         assert!((parsed.progress - 45.2).abs() < 0.01);
         assert_eq!(parsed.downloaded_bytes, Some(1572864));
