@@ -109,7 +109,6 @@ export const saveDiscoveryTrack = async (item: DiscoveryDownload): Promise<numbe
 				nextFile = file
 				nextFileName = file.name
 				nextFormat = { codec: item.extension.toUpperCase() }
-			}
 		}
 
 		const updated: UnknownTrack = {
