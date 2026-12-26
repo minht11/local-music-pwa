@@ -2,7 +2,7 @@ import { SvelteMap } from 'svelte/reactivity'
 import { AudioGraph } from '#lib/audio/audio-graph.svelte.ts'
 import { PlaybackController, type TrackLoader } from '#lib/audio/playback-controller.svelte.ts'
 import { onDatabaseChange } from '#lib/db/events.ts'
-import { isDesktopApp, searchInnerTube } from '#lib/discovery/innertube.ts'
+import { isDesktopApp, resolveInnerTubeMetadata, searchInnerTube } from '#lib/discovery/innertube.ts'
 import { saveDiscoveryTrack } from '#lib/discovery/save-track.ts'
 import {
 	clearDiscordPresence,
@@ -66,6 +66,7 @@ export class PlayerStore {
 	#removeOfflineListener: (() => void) | undefined
 	#removeDiscordSettingListener: (() => void) | undefined
 	readonly #discordArtworkByTrack = new Map<number, string>()
+	readonly #discordArtworkLookupInFlight = new Set<number>()
 	readonly #externalTracks = new SvelteMap<
 		number,
 		Track & { streamUrl?: string; youtubeVideoId?: string; artworkUrl: string }
@@ -863,12 +864,18 @@ export class PlayerStore {
 		}
 
 		const externalTrack = track.id < 0 ? this.#externalTracks.get(track.id) : undefined
-		// Keep the last usable remote cover for this exact track. Player updates
-		// can arrive with partial metadata; sending an empty image on one of those
-		// updates makes Discord replace the album cover with the application icon.
-		const candidateArtworkUrl = externalTrack?.artworkUrl ?? track.artworkUrl
-		if (candidateArtworkUrl?.startsWith('https://')) {
-			this.#discordArtworkByTrack.delete(track.id)
+		const candidateArtworkUrl = externalTrack?.artworkUrl || track.artworkUrl
+		const isVideoThumbnail = (url: string): boolean => {
+			try {
+				const host = new URL(url).hostname
+				return host === 'i.ytimg.com' || host.endsWith('.ytimg.com')
+			} catch {
+				return true
+			}
+		}
+		// Discord must receive the album cover, not a YouTube video frame.
+		// Keep a valid cover for this track across frequent position updates.
+		if (candidateArtworkUrl?.startsWith('https://') && !isVideoThumbnail(candidateArtworkUrl)) {
 			this.#discordArtworkByTrack.set(track.id, candidateArtworkUrl)
 			while (this.#discordArtworkByTrack.size > 100) {
 				const oldestTrackId = this.#discordArtworkByTrack.keys().next().value
@@ -876,7 +883,25 @@ export class PlayerStore {
 				this.#discordArtworkByTrack.delete(oldestTrackId)
 			}
 		}
-		const artworkUrl = this.#discordArtworkByTrack.get(track.id)
+
+		let artworkUrl = this.#discordArtworkByTrack.get(track.id)
+		const videoId = externalTrack?.youtubeVideoId ??
+			(track.uuid.startsWith('discovery:youtube:') ? track.uuid.slice('discovery:youtube:'.length) : undefined)
+		if (!artworkUrl && videoId && !this.#discordArtworkLookupInFlight.has(track.id)) {
+			this.#discordArtworkLookupInFlight.add(track.id)
+			void resolveInnerTubeMetadata(videoId, track.name, track.artists?.filter(Boolean).join(', ') || '')
+				.then((metadata) => {
+					const albumCover = metadata.thumbnail
+					if (albumCover?.startsWith('https://') && albumCover.includes('mzstatic.com')) {
+						this.#discordArtworkByTrack.set(track.id, albumCover)
+						if (this.activeTrack?.id === track.id) {
+							this.#publishDiscordPresence(this.activeTrack, this.playing, this.currentTime, this.duration)
+						}
+					}
+				})
+				.catch(() => {})
+				.finally(() => this.#discordArtworkLookupInFlight.delete(track.id))
+		}
 		void updateDiscordPresence({
 			title: track.name || 'Unknown title',
 			artist: track.artists?.filter(Boolean).join(', ') || 'Unknown artist',
