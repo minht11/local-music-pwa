@@ -71,13 +71,24 @@ export class MediaSessionController {
 			}
 
 			const fallbackArtworkSrc = new URL('/icons/adi-music.svg', location.origin).toString()
+			const artworkSrc = player.artworkSrc
+			let isVideoThumbnail = false
+			if (artworkSrc) {
+				try {
+					const host = new URL(artworkSrc, location.origin).hostname
+					isVideoThumbnail = host === 'i.ytimg.com' || host.endsWith('.ytimg.com')
+				} catch {
+					// Invalid artwork URLs fall back to the app icon.
+				}
+			}
 			ms.metadata = new MediaMetadata({
 				title: track.name,
 				artist: formatArtists(track.artists),
 				album: formatNameOrUnknown(track.album),
 				artwork: [
 					{
-						src: player.artworkSrc ?? fallbackArtworkSrc,
+						// Never expose a YouTube video frame as the OS album cover.
+						src: artworkSrc && !isVideoThumbnail ? artworkSrc : fallbackArtworkSrc,
 					},
 				],
 			})
