@@ -486,6 +486,10 @@ async fn run_ytdlp_download(
 
     let mut args: Vec<String> = vec![
         "--no-playlist".into(),
+        "--max-downloads".into(),
+        "1".into(),
+        "--playlist-items".into(),
+        "1".into(),
         "--newline".into(),
         "--progress".into(),
         "--progress-template".into(),
