@@ -74,6 +74,7 @@
 	let error = $state('')
 	let isOnline = $state(typeof navigator === 'undefined' ? true : navigator.onLine)
 	let requestId = 0
+	let playbackRequestId = 0
 
 	const ytdlpStatus = $derived(discoveryDownloads.ytdlpStatus)
 	const activeVideoId = $derived.by(() => {
@@ -288,8 +289,9 @@
 		void loadSongs(category.query, category.label === 'Trending')
 	}
 
-	const playSong = (song: DiscoverySong, list: readonly DiscoverySong[], index: number) => {
+	const playSong = async (song: DiscoverySong, list: readonly DiscoverySong[], index: number) => {
 		error = ''
+		const playbackRequest = ++playbackRequestId
 		const state = libraryStates.get(song.videoId)
 		// If already downloaded locally, play directly from IndexedDB (works offline too!)
 		if (state?.isDownloaded) {
@@ -314,6 +316,36 @@
 			return
 		}
 
+		// Resolve Apple's matched album cover before publishing desktop media metadata.
+		// YouTube video thumbnails remain available to the in-app artwork UI, but
+		// are never used as the operating system's album cover.
+		let albumArtwork = song.artwork
+		if (isDesktopApp() && !albumArtwork.includes('mzstatic.com')) {
+			try {
+				const resolved = await resolveInnerTubeMetadata(song.videoId, song.title, song.artist)
+				if (playbackRequest !== playbackRequestId) return
+				if (resolved.thumbnail.includes('mzstatic.com')) {
+					albumArtwork = resolved.thumbnail
+					const updated = mergeSongMetadata(song, {
+						title: resolved.title,
+						artist: resolved.artist,
+						album: resolved.album,
+						artwork: albumArtwork,
+						year: resolved.year,
+						releaseDate: resolved.releaseDate,
+						genre: resolved.genre,
+						itunesTrackId: resolved.itunesTrackId,
+						metadataResolved: true,
+					})
+					cacheSongMetadata([updated])
+					songs = songs.map((item) => item.videoId === song.videoId ? updated : item)
+				}
+			} catch {
+				// Keep playback responsive when Apple metadata is unavailable.
+			}
+		}
+		if (playbackRequest !== playbackRequestId) return
+
 		// Selecting a Discovery result starts remote YouTube playback directly.
 		// Audio is streamed by the YouTube player engine; only the Download action
 		// calls discoveryDownloads.ensureTrackInLibrary and stores audio offline.
@@ -322,7 +354,7 @@
 			name: song.title,
 			artist: song.artist,
 			album: song.album,
-			artwork: song.artwork,
+			artwork: albumArtwork,
 			duration: song.duration / 1000,
 			genre: song.genre || 'Music',
 			year: song.year || '',
