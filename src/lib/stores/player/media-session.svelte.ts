@@ -6,7 +6,7 @@ import {
 	updateNativeMediaSession,
 } from './native-media-session.ts'
 
-type MediaSessionTrack = Pick<Track, 'name' | 'artists' | 'album' | 'artworkUrl'>
+type MediaSessionTrack = Pick<Track, 'id' | 'name' | 'artists' | 'album' | 'artworkUrl'>
 
 interface PlayerImpl {
 	activeTrack: MediaSessionTrack | undefined
@@ -194,6 +194,7 @@ export class MediaSessionController {
 						playing,
 					},
 					isVideoThumbnail ? undefined : candidateArtworkSrc,
+					String(track.id),
 				).catch(() => {})
 			})
 		})
