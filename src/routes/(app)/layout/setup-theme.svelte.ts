@@ -1,4 +1,60 @@
 import { isSafari } from '#lib/helpers/utils/ua.ts'
+import { getPrimaryColor, SMALL_ARTWORK_IMAGE_WIDTH } from '#lib/library/scan-actions/scanner/steps/image-primary-color.ts'
+
+const artworkColorCache = new Map<string, number>()
+
+const getArtworkPrimaryColor = async (src: string): Promise<number | undefined> => {
+	const cached = artworkColorCache.get(src)
+	if (cached !== undefined) return cached
+
+	try {
+		const response = await fetch(src, { mode: 'cors', credentials: 'omit' })
+		if (!response.ok) return undefined
+
+		const bitmap = await createImageBitmap(await response.blob())
+		try {
+			const canvas = document.createElement('canvas')
+			canvas.width = SMALL_ARTWORK_IMAGE_WIDTH
+			canvas.height = SMALL_ARTWORK_IMAGE_WIDTH
+			const context = canvas.getContext('2d', { willReadFrequently: true })
+			if (!context) return undefined
+
+			const scale = Math.max(
+				SMALL_ARTWORK_IMAGE_WIDTH / bitmap.width,
+				SMALL_ARTWORK_IMAGE_WIDTH / bitmap.height,
+			)
+			const width = bitmap.width * scale
+			const height = bitmap.height * scale
+			context.drawImage(
+				bitmap,
+				(SMALL_ARTWORK_IMAGE_WIDTH - width) / 2,
+				(SMALL_ARTWORK_IMAGE_WIDTH - height) / 2,
+				width,
+				height,
+			)
+
+			const color = getPrimaryColor(
+				context.getImageData(0, 0, canvas.width, canvas.height).data,
+				canvas.width,
+				canvas.height,
+			)
+			if (color !== undefined) {
+				artworkColorCache.set(src, color)
+				if (artworkColorCache.size > 64) {
+					const oldest = artworkColorCache.keys().next().value
+					if (oldest !== undefined) artworkColorCache.delete(oldest)
+				}
+			}
+			return color
+		} finally {
+			bitmap.close()
+		}
+	} catch {
+		// Some remote artwork hosts do not allow canvas access. Keep the
+		// current/custom palette rather than breaking playback or theming.
+		return undefined
+	}
+}
 
 const updateThemeMetaElement = (element: Element) => {
 	// Background color uses --surface color
@@ -31,33 +87,29 @@ const updateWindowTileBarColor = (isDark: boolean) => {
 export const setupTheme = (): void => {
 	const player = usePlayer()
 	const mainStore = useMainStore()
+	let updateGeneration = 0
 
-	let initial = true
 	$effect.pre(() => {
+		const generation = ++updateGeneration
 		const isDark = true
-		const artworkArgb = mainStore.pickColorFromArtwork
-			? player.activeTrack?.primaryColor
-			: undefined
+		const pickArtwork = mainStore.pickColorFromArtwork
+		const artworkArgb = pickArtwork ? player.activeTrack?.primaryColor : undefined
+		const artworkSrc = pickArtwork ? player.artworkSrc : undefined
+		const customPalette = mainStore.customThemePaletteHex
 
-		const argbOrHex = artworkArgb ?? mainStore.customThemePaletteHex
+		void (async () => {
+			const argbOrHex =
+				artworkArgb ??
+				(artworkSrc ? await getArtworkPrimaryColor(artworkSrc) : undefined) ??
+				customPalette
 
-		if (initial) {
-			initial = false
+			if (generation !== updateGeneration) return
 
-			if (isSafari()) {
-				updateWindowTileBarColor(isDark)
-			}
+			const { updateThemeCssVariables } = await import('#lib/theme.ts')
+			if (generation !== updateGeneration) return
 
-			// On initial load, if no custom color is set we can skip
-			// loading module which relatively heavy
-			if (!argbOrHex) {
-				return
-			}
-		}
-
-		void import('#lib/theme.ts').then(({ updateThemeCssVariables }) => {
-			updateThemeCssVariables(argbOrHex, isDark)
+			updateThemeCssVariables(argbOrHex ?? null, isDark)
 			updateWindowTileBarColor(isDark)
-		})
+		})()
 	})
 }
