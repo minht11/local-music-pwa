@@ -873,7 +873,7 @@ mod tests {
     #[test]
     fn quotes_ffmpeg_metadata_values() {
         assert_eq!(quote_ffmpeg_metadata("Blinding Lights"), "'Blinding Lights'");
-        assert_eq!(quote_ffmpeg_metadata("Guns N' Roses"), r#"'Guns '\'' Roses'"#);
+        assert_eq!(quote_ffmpeg_metadata("Guns N' Roses"), r#"'Guns N'\'' Roses'"#);
     }
 
     #[test]
