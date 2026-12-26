@@ -62,9 +62,10 @@ pub fn discord_presence_update(
     };
     let limit = |value: String| value.chars().take(128).collect::<String>();
     let details = limit(details);
-    // Discord normally formats Listening activities as "Listening to <app name>".
-    // Select the state field so the headline identifies the artist instead.
-    let state_text = limit(artist.to_string());
+    // The Listening headline uses the activity name, not the state field.
+    // Override the registered Discord application name with the current artist.
+    let artist_name = limit(artist.to_string());
+    let state_text = artist_name.clone();
     // Discord can fetch public HTTPS artwork URLs directly. Never send local blob/file URLs.
     let artwork_url = payload.artwork_url.as_deref()
         .map(str::trim)
@@ -83,8 +84,9 @@ pub fn discord_presence_update(
     }
 
     let mut activity = Activity::new()
+        .name(artist_name)
         .activity_type(ActivityType::Listening)
-        .status_display_type(StatusDisplayType::State)
+        .status_display_type(StatusDisplayType::Name)
         .details(details)
         .state(state_text)
         .assets(assets);
