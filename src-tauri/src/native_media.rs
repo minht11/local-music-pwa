@@ -75,13 +75,18 @@ fn create_controls(app: &AppHandle) -> Option<MediaControls> {
                 "action": "seekBy",
                 "seconds": if direction == SeekDirection::Forward { 10.0 } else { -10.0 }
             }),
-            MediaControlEvent::SeekBy(direction, amount) => serde_json::json!({
-                "action": "seekBy",
-                "seconds": {
-                    let seconds = amount.as_secs_f64();
-                    if direction == SeekDirection::Forward { seconds } else { -seconds }
-                }
-            }),
+            MediaControlEvent::SeekBy(direction, amount) => {
+                let seconds = amount.as_secs_f64();
+                let seconds = if direction == SeekDirection::Forward {
+                    seconds
+                } else {
+                    -seconds
+                };
+                serde_json::json!({
+                    "action": "seekBy",
+                    "seconds": seconds
+                })
+            },
             MediaControlEvent::SetPosition(position) => serde_json::json!({
                 "action": "seekTo",
                 "seconds": position.0.as_secs_f64()
