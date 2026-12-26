@@ -648,14 +648,14 @@ async fn run_ytdlp_download(
     cmd.args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
 
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to start yt-dlp: {e}"))?;
-    child.kill_on_drop(true);
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
