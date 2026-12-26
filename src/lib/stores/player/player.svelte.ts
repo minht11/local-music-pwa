@@ -67,6 +67,7 @@ export class PlayerStore {
 	#removeDiscordSettingListener: (() => void) | undefined
 	readonly #discordArtworkByTrack = new Map<number, string>()
 	readonly #discordArtworkLookupInFlight = new Set<number>()
+	readonly #discordArtworkLookupAttempted = new Set<number>()
 	readonly #externalTracks = new SvelteMap<
 		number,
 		Track & { streamUrl?: string; youtubeVideoId?: string; artworkUrl: string }
@@ -887,7 +888,8 @@ export class PlayerStore {
 		let artworkUrl = this.#discordArtworkByTrack.get(track.id)
 		const videoId = externalTrack?.youtubeVideoId ??
 			(track.uuid.startsWith('discovery:youtube:') ? track.uuid.slice('discovery:youtube:'.length) : undefined)
-		if (!artworkUrl && videoId && !this.#discordArtworkLookupInFlight.has(track.id)) {
+		if (!artworkUrl && videoId && !this.#discordArtworkLookupAttempted.has(track.id)) {
+			this.#discordArtworkLookupAttempted.add(track.id)
 			this.#discordArtworkLookupInFlight.add(track.id)
 			void resolveInnerTubeMetadata(videoId, track.name, track.artists?.filter(Boolean).join(', ') || '')
 				.then((metadata) => {
