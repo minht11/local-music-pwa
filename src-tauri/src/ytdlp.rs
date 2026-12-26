@@ -581,7 +581,10 @@ async fn run_ytdlp_download(
     let url = format!("https://music.youtube.com/watch?v={clean_id}");
 
     let mut args: Vec<String> = vec![
+        // Keep per-user yt-dlp config from changing an in-app single-track download.
+        "--ignore-config".into(),
         "--no-playlist".into(),
+        "--no-simulate".into(),
         "--max-downloads".into(),
         "1".into(),
         "--playlist-items".into(),
@@ -589,7 +592,7 @@ async fn run_ytdlp_download(
         "--newline".into(),
         "--progress".into(),
         "--progress-template".into(),
-        "download:download:%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s".into(),
+        "download:%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s".into(),
         "--print".into(),
         "after_move:filepath:%(filepath)s".into(),
         "--print".into(),
@@ -663,11 +666,18 @@ async fn run_ytdlp_download(
     let mut downloaded_filepath: Option<PathBuf> = None;
     let mut duration_seconds: u64 = 0;
 
+    // yt-dlp writes its live progress template to stderr; --print metadata
+    // (filepath/duration) is written to stdout. Consume both streams concurrently.
+    let stderr_app = app.clone();
+    let stderr_video_id = clean_id.to_string();
     let stderr_handle = tokio::spawn(async move {
         let mut buf = String::new();
         if let Some(err) = stderr {
             let mut reader = BufReader::new(err).lines();
             while let Ok(Some(line)) = reader.next_line().await {
+                if let Some(progress) = parse_progress_line(&stderr_video_id, &line) {
+                    let _ = stderr_app.emit("discovery://download-progress", progress);
+                }
                 buf.push_str(&line);
                 buf.push('\n');
             }
@@ -891,9 +901,9 @@ mod tests {
     fn parses_ytdlp_progress_template() {
         let parsed = parse_progress_line(
             "ApXoWvfEYVU",
-            "download: 45.2%|1572864|3479787|1.2MiB/s|00:02",
+            "download:45.2%|1572864|3479787|1.2MiB/s|00:02",
         )
-        .expect("should parse progress");
+        .expect("should parse the exact yt-dlp progress-template output");
         assert_eq!(parsed.video_id, "ApXoWvfEYVU");
         assert!((parsed.progress - 45.2).abs() < 0.01);
         assert_eq!(parsed.downloaded_bytes, Some(1572864));

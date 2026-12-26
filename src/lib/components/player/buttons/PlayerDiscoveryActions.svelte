@@ -35,7 +35,9 @@
 			if (cancelled()) {
 				return
 			}
-			isDownloaded = Boolean(saved && (!(saved.file instanceof File) || saved.file.size > 0))
+			// IndexedDB may deserialize a stored File as a Blob. A metadata-only
+			// placeholder is therefore a zero-byte Blob, not necessarily a File.
+			isDownloaded = Boolean(saved?.file instanceof Blob && saved.file.size > 0)
 		} catch {
 			if (!cancelled()) {
 				isDownloaded = false
@@ -87,7 +89,7 @@
 		}
 		try {
 			const res = await discoveryDownloads.ensureTrackInLibrary(song)
-			isDownloaded = true
+			await refreshDownloadedState(song.videoId, () => false)
 			snackbar({
 				id: `discovery-dl-${song.videoId}`,
 				message: res.alreadyDownloaded
@@ -111,7 +113,7 @@
 		busyPlaylist = true
 		try {
 			const res = await discoveryDownloads.ensureTrackInLibrary(song)
-			isDownloaded = true
+			await refreshDownloadedState(song.videoId, () => false)
 			dialogs.openDialog('addToPlaylist', [res.trackId])
 		} catch (error) {
 			snackbar({
