@@ -581,7 +581,10 @@ async fn run_ytdlp_download(
     let url = format!("https://music.youtube.com/watch?v={clean_id}");
 
     let mut args: Vec<String> = vec![
+        // Keep per-user yt-dlp config from changing an in-app single-track download.
+        "--ignore-config".into(),
         "--no-playlist".into(),
+        "--no-simulate".into(),
         "--max-downloads".into(),
         "1".into(),
         "--playlist-items".into(),
@@ -663,13 +666,20 @@ async fn run_ytdlp_download(
     let mut downloaded_filepath: Option<PathBuf> = None;
     let mut duration_seconds: u64 = 0;
 
+    // yt-dlp writes its live progress template to stderr; --print metadata
+    // (filepath/duration) is written to stdout. Consume both streams concurrently.
+    let stderr_app = app.clone();
+    let stderr_video_id = clean_id.to_string();
     let stderr_handle = tokio::spawn(async move {
         let mut buf = String::new();
         if let Some(err) = stderr {
             let mut reader = BufReader::new(err).lines();
             while let Ok(Some(line)) = reader.next_line().await {
+                if let Some(progress) = parse_progress_line(&stderr_video_id, &line) {
+                    let _ = stderr_app.emit("discovery://download-progress", progress);
+                }
                 buf.push_str(&line);
-                buf.push('\n');
+                buf.push('\\n');
             }
         }
         buf
