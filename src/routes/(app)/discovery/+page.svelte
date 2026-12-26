@@ -314,18 +314,18 @@
 			return
 		}
 
-		const queueInputs = list.map((item) => ({
-			videoId: item.videoId,
-			name: item.title,
-			artist: item.artist,
-			album: item.album,
-			artwork: item.artwork,
-			duration: item.duration / 1000,
-			genre: item.genre || 'Music',
-			year: item.year || '',
-		}))
-		void player.playYouTubeQueue(queueInputs, index).catch((cause) => {
-			error = cause instanceof Error ? cause.message : 'Could not prepare the Discovery queue.'
+		// Selecting a Discovery result starts remote YouTube playback directly.
+		// Audio is streamed by the YouTube player engine; only the Download action
+		// calls discoveryDownloads.ensureTrackInLibrary and stores audio offline.
+		player.playYouTubeTrack({
+			videoId: song.videoId,
+			name: song.title,
+			artist: song.artist,
+			album: song.album,
+			artwork: song.artwork,
+			duration: song.duration / 1000,
+			genre: song.genre || 'Music',
+			year: song.year || '',
 		})
 	}
 
