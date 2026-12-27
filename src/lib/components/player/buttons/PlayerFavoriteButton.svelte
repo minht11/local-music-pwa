@@ -3,7 +3,7 @@
 	import IconButton from '#lib/components/IconButton.svelte'
 	import { getDatabase } from '#lib/db/database.ts'
 	import { onDatabaseChange } from '#lib/db/events.ts'
-		import { discoveryTrackUuid, saveDiscoveryTrack } from '#lib/discovery/save-track.ts'
+	import { discoveryTrackUuid, saveDiscoveryTrack } from '#lib/discovery/save-track.ts'
 	import { FAVORITE_PLAYLIST_ID, toggleFavoriteTrack } from '#lib/library/playlists-actions.ts'
 
 	const player = usePlayer()
@@ -78,18 +78,18 @@
 			let trackId = savedTrackId
 			if (trackId === null) {
 				const saved = await saveDiscoveryTrack({
-					videoId: youtubeVideoId,
-					title: track.name,
+					id: youtubeVideoId,
+					source: 'youtube',
+					name: track.name,
 					artist: track.artists?.join(', ') || 'Unknown artist',
 					album: track.album || 'Single',
 					artwork: player.artworkSrc || '',
-					duration: track.duration,
+					duration: track.duration / 1000,
 					audioData: '',
 					mimeType: 'audio/mp4',
 					extension: 'm4a',
 					year: track.year || undefined,
 					genre: track.genre?.[0],
-					isExplicit: false,
 				})
 				trackId = saved
 				savedTrackId = trackId
