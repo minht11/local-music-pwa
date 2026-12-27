@@ -54,6 +54,17 @@ describe('saveDiscoveryTrack', () => {
 		expect(album?.name).toBe('Updated album')
 	})
 
+ 	it('keeps queued metadata-only Discovery tracks undownloaded', async () => {
+		const trackId = await saveDiscoveryTrack(createDownload({ audioData: '' }))
+		const db = await getDatabase()
+		const track = await db.get('tracks', trackId)
+		const states = await getDiscoveryTrackStates(['youtube-video-123'])
+
+		expect(track?.file).toBeInstanceOf(Blob)
+		expect(track?.file.size).toBe(0)
+		expect(states.get('youtube-video-123')?.isDownloaded).toBe(false)
+	})
+
 	it('reports downloaded and favorite state via getDiscoveryTrackStates', async () => {
 		const trackId = await saveDiscoveryTrack(createDownload())
 		await toggleFavoriteTrack(false, trackId)

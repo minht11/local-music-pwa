@@ -7,16 +7,22 @@
 	const dialogs = useDialogsStore()
 
 	const track = $derived(player.activeTrack)
-	const youtubeVideoId = $derived(
-		track && track.id < 0 && 'youtubeVideoId' in track ? String(track.youtubeVideoId) : undefined,
-	)
+	const youtubeVideoId = $derived.by(() => {
+		if (!track) return undefined
+
+		if ('youtubeVideoId' in track && typeof track.youtubeVideoId === 'string') {
+			return track.youtubeVideoId
+		}
+
+		const prefix = 'discovery:youtube:'
+		return track.uuid.startsWith(prefix) ? track.uuid.slice(prefix.length) : undefined
+	})
 
 	let busyPlaylist = $state(false)
 
 	const toDiscoverySong = (): DiscoverySong | null => {
-		if (!(track && youtubeVideoId)) {
-			return null
-		}
+		if (!track || !youtubeVideoId) return null
+
 		return {
 			trackId: youtubeVideoId,
 			videoId: youtubeVideoId,
@@ -31,15 +37,20 @@
 		}
 	}
 
-
 	const handleAddToPlaylist = async () => {
 		const song = toDiscoverySong()
-		if (!song || busyPlaylist) {
-			return
-		}
+		if (!song || busyPlaylist) return
+
 		busyPlaylist = true
 		try {
-			const trackId = await saveDiscoveryTrack({ ...song, audioData: '', mimeType: 'audio/mp4', extension: 'm4a' })
+			// Create or reuse a metadata-only library record. Playlist membership
+			// must never trigger an audio download.
+			const trackId = await saveDiscoveryTrack({
+				...song,
+				audioData: '',
+				mimeType: 'audio/mp4',
+				extension: 'm4a',
+			})
 			dialogs.openDialog('addToPlaylist', [trackId])
 		} catch (error) {
 			snackbar({
