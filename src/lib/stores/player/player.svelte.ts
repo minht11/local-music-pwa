@@ -544,7 +544,7 @@ export class PlayerStore {
 				void this.#prefetchRadioQueue(external)
 			} else if (this.#radioEnabled && entry.trackId > 0 && this.#queue.count('manual') <= 2) {
 				// Refill the radio queue before its visible tail runs dry.
-				void getLibraryValue('tracks', entry.trackId).then((track) => {
+				void Promise.resolve(getLibraryValue('tracks', entry.trackId)).then((track) => {
 					const videoId = track.uuid.startsWith('discovery:youtube:')
 						? track.uuid.slice('discovery:youtube:'.length)
 						: undefined
