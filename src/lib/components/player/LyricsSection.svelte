@@ -192,12 +192,23 @@
 
 	$effect(() => {
 		const root = lyricsElement?.shadowRoot
-		if (!root || root.querySelector('[data-player-lyrics-branding]')) return
-
-		const style = document.createElement('style')
-		style.dataset.playerLyricsBranding = 'true'
-		style.textContent = '.version-info { display: none !important; }'
-		root.append(style)
+		if (!root) return
+		let style = root.querySelector<HTMLStyleElement>('[data-player-lyrics-custom-css]')
+		if (!style) {
+			style = document.createElement('style')
+			style.dataset.playerLyricsCustomCss = 'true'
+			root.append(style)
+		}
+		const customCss = localStorage.getItem('adi-music-custom-css-enabled') !== 'false'
+			? localStorage.getItem('adi-music-custom-css') ?? ''
+			: ''
+		style.textContent = `.version-info { display: none !important; }\\n${customCss}`
+		const refresh = () => {
+			const enabled = localStorage.getItem('adi-music-custom-css-enabled') !== 'false'
+			style!.textContent = `.version-info { display: none !important; }\\n${enabled ? localStorage.getItem('adi-music-custom-css') ?? '' : ''}`
+		}
+		window.addEventListener('adi-music-custom-css-change', refresh)
+		return () => window.removeEventListener('adi-music-custom-css-change', refresh)
 	})
 
 	$effect(() => {
