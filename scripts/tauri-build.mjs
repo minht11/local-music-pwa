@@ -28,6 +28,24 @@ function supportsIconComposer() {
 	return Boolean(match && Number(match[1]) >= 26)
 }
 
+if (process.platform === 'win32') {
+	// Tauri's Rust icon encoder produces the Windows resource ICO. The custom
+	// renderer's PNG-in-ICO output is valid on modern Windows, but some
+	// resource/installer paths fail to consume it consistently.
+	const temporaryOutput = mkdtempSync(resolve(tmpdir(), 'adi-music-windows-icon-'))
+	try {
+		run('pnpm', [
+			'dlx', '@tauri-apps/cli', 'icon',
+			resolve(iconOutput, 'icon-1024.png'),
+			'--output', temporaryOutput,
+		], { shell: true })
+		copyFileSync(resolve(temporaryOutput, 'icon.ico'), resolve(iconOutput, 'icon.ico'))
+		console.log('Generated Windows ICO with the Tauri native icon encoder.')
+	} finally {
+		rmSync(temporaryOutput, { recursive: true, force: true })
+	}
+}
+
 if (process.platform === 'darwin' && supportsIconComposer()) {
 	const temporaryOutput = mkdtempSync(resolve(tmpdir(), 'adi-music-icon-'))
 	try {
