@@ -45,7 +45,7 @@ if (process.platform === 'darwin' && supportsIconComposer()) {
 			'--errors', '--warnings',
 		])
 		copyFileSync(resolve(temporaryOutput, 'Assets.car'), resolve(iconOutput, 'Assets.car'))
-		args.push('--config', 'src-tauri/tauri.macos.conf.json')
+		args.push('--config', 'src-tauri/tauri.adaptive-icon.conf.json')
 		console.log('Compiled native macOS adaptive icon appearances.')
 	} finally {
 		rmSync(temporaryOutput, { recursive: true, force: true })
