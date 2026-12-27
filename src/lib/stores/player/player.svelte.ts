@@ -542,6 +542,14 @@ export class PlayerStore {
 			void this.#controller.play(entry.trackId, { ...options, fromBeginning: true })
 			if (external?.youtubeVideoId && this.#radioEnabled) {
 				void this.#prefetchRadioQueue(external)
+			} else if (this.#radioEnabled && entry.trackId > 0 && this.#queue.count('manual') <= 2) {
+				// Refill the radio queue before its visible tail runs dry.
+				void getLibraryValue('tracks', entry.trackId).then((track) => {
+					const videoId = track.uuid.startsWith('discovery:youtube:')
+						? track.uuid.slice('discovery:youtube:'.length)
+						: undefined
+					if (videoId) void this.#prefetchRadioQueue({ ...track, youtubeVideoId: videoId })
+				}).catch(() => {})
 			}
 		}
 	}
