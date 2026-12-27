@@ -11,12 +11,14 @@ const renderedIcon = resolve(
 const output = resolve(root, 'src-tauri/icons')
 const webOutput = resolve(root, 'static/icons')
 
-// Use Apple's already-rendered icon export as the source of truth. Do not
-// reconstruct the icon from icon.json / SVG layers: that loses the exact
-// exported appearance and can introduce visual differences.
+// Use Apple's already-rendered icon export as the source of truth. Inset the
+// complete artwork on a transparent canvas so the macOS dock icon has breathing
+// room instead of filling the entire icon well.
 const sourcePng = await readFile(renderedIcon)
 const sourceData = `data:image/png;base64,${sourcePng.toString('base64')}`
-const artwork = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><image href="${sourceData}" width="1024" height="1024"/></svg>`
+const inset = 84
+const artworkSize = 1024 - inset * 2
+const artwork = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><image href="${sourceData}" x="${inset}" y="${inset}" width="${artworkSize}" height="${artworkSize}"/></svg>`
 
 await mkdir(webOutput, { recursive: true })
 await mkdir(output, { recursive: true })
@@ -81,4 +83,4 @@ for (const [index, size] of icoSizes.entries()) {
 }
 await writeFile(resolve(output, 'icon.ico'), Buffer.concat([icoHeader, ...icoFrames]))
 
-console.log('Generated Adi Music icons from the rendered Default/icon-1024.png export.')
+console.log('Generated inset Adi Music icons from the rendered Default/icon-1024.png export.')
