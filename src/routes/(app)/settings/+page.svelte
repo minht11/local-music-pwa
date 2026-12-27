@@ -35,6 +35,23 @@
 	const desktopApp = browser && isDesktopApp()
 	let discordPresenceEnabled = $state(browser ? localStorage.getItem('adi-music-discord-rpc') !== 'false' : true)
 
+	const customCssStorageKey = 'adi-music-custom-css'
+	let customCss = $state(browser ? localStorage.getItem(customCssStorageKey) ?? '' : '')
+	let customCssEnabled = $state(browser ? localStorage.getItem('adi-music-custom-css-enabled') !== 'false' : true)
+
+	$effect(() => {
+		if (!browser) return
+		localStorage.setItem(customCssStorageKey, customCss)
+		localStorage.setItem('adi-music-custom-css-enabled', String(customCssEnabled))
+		let styleElement = document.getElementById('adi-music-custom-css') as HTMLStyleElement | null
+		if (!styleElement) {
+			styleElement = document.createElement('style')
+			styleElement.id = 'adi-music-custom-css'
+			document.head.append(styleElement)
+		}
+		styleElement.textContent = customCssEnabled ? customCss : ''
+	})
+
 	$effect(() => {
 		if (!browser || !desktopApp) return
 		localStorage.setItem('adi-music-discord-rpc', String(discordPresenceEnabled))
@@ -174,6 +191,40 @@
 			bind:selected={mainStore.motion}
 			items={motionOptions}
 		/>
+	</section>
+
+	<section class="card settings-max-width mx-auto mt-6 w-full text-body-lg">
+		{@render heading('Custom CSS')}
+		<div class="flex flex-col gap-3 p-4">
+			<p class="text-body-sm text-onSurfaceVariant">
+				Personalize Adi Music with your own CSS. Changes preview immediately and stay saved in this browser or desktop app.
+				CSS only, no JavaScript. Use app theme variables such as <code>var(--color-primary)</code> and <code>var(--color-surface)</code>.
+			</p>
+			<SettingsSwitchListItem title="Enable custom CSS" bind:checked={customCssEnabled} bottomDivider />
+			<textarea
+				aria-label="Custom CSS editor"
+				bind:value={customCss}
+				spellcheck="false"
+				placeholder={`/* Make your own Adi Music theme */
+:root {
+  --color-primary: #c4b5fd;
+}
+
+.card {
+  border-radius: 1.5rem;
+}`}
+				class="min-h-64 w-full resize-y rounded-xl bg-surfaceContainerHigh p-4 font-mono text-body-sm text-onSurface outline-none focus-visible:ring-2 focus-visible:ring-primary"
+			></textarea>
+			<div class="flex justify-end">
+				<Button kind="toned" onclick={() => {
+					customCss = ''
+					customCssEnabled = true
+				}}>
+					<Icon type="restore" class="size-5" />
+					Reset CSS
+				</Button>
+			</div>
+		</div>
 	</section>
 
 	<section class="card settings-max-width mx-auto mt-6 w-full text-body-lg">
