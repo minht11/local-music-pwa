@@ -50,6 +50,7 @@
 			document.head.append(styleElement)
 		}
 		styleElement.textContent = customCssEnabled ? customCss : ''
+		window.dispatchEvent(new Event('adi-music-custom-css-change'))
 	})
 
 	$effect(() => {
