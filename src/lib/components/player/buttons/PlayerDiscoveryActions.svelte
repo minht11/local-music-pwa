@@ -1,7 +1,7 @@
 <script lang="ts">
 	import IconButton from '#lib/components/IconButton.svelte'
 	import type { DiscoverySong } from '#lib/discovery/metadata-cache.ts'
-	import { discoveryTrackUuid, saveDiscoveryTrack } from '#lib/discovery/save-track.ts'
+	import { saveDiscoveryTrack } from '#lib/discovery/save-track.ts'
 
 	const player = usePlayer()
 	const dialogs = useDialogsStore()
