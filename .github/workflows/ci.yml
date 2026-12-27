@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+env:
+  PUBLIC_FALLBACK_PAGE: /200.html
+jobs:
+  code-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: pnpm/setup@v3.0.0
+        with:
+          cache: true
+          require-lockfile: true
+      - name: Build generated files
+        run: pnpm run build
+      - run: pnpm test
+      - run: pnpm run type-check
+        if: always()
+      - run: pnpm run knip
+        if: always()
+      - run: pnpm run biome-check
+        if: always()

@@ -1,0 +1,41 @@
+/* This file is auto generated, do not edit manually. */
+@theme {
+	--color-*: initial;
+	--color-transparent: transparent;
+	--color-current: currentColor;
+	--color-primary: light-dark(#af281a, #ff8e7d);
+	--color-onPrimary: light-dark(#ffffff, #5f1009);
+	--color-primaryContainer: light-dark(#ff7763, #8b1d11);
+	--color-onPrimaryContainer: light-dark(#410900, #ffdad4);
+	--color-secondary: light-dark(#a03646, #fe7e8c);
+	--color-onSecondary: light-dark(#ffffff, #600d20);
+	--color-secondaryContainer: light-dark(#ffc2c6, #842132);
+	--color-secondaryContainerVariant: light-dark(#e9a0a7, #5f1725);
+	--color-onSecondaryContainer: light-dark(#3f0715, #ffd9dc);
+	--color-tertiary: light-dark(#7b40a2, #d89bff);
+	--color-onTertiary: light-dark(#ffffff, #4c176e);
+	--color-tertiaryContainer: light-dark(#d797ff, #5f2b83);
+	--color-onTertiaryContainer: light-dark(#2b004c, #f1d9ff);
+	--color-error: light-dark(#ba1a1a, #ffb4ab);
+	--color-onError: light-dark(#ffffff, #690005);
+	--color-errorContainer: light-dark(#ffdad6, #93000a);
+	--color-onErrorContainer: light-dark(#410002, #ffdad6);
+	--color-surface: light-dark(#fff4f4, #240307);
+	--color-onSurface: light-dark(#4d2126, #ffdedf);
+	--color-surfaceVariant: light-dark(#f7dadd, #4b2228);
+	--color-onSurfaceVariant: light-dark(#824c51, #dc9a9e);
+	--color-surfaceContainerHighest: light-dark(#ffd2d4, #49121a);
+	--color-surfaceContainerHigh: light-dark(#ffdadb, #3f0d15);
+	--color-surfaceContainer: light-dark(#ffe1e2, #360910);
+	--color-surfaceContainerLow: light-dark(#ffeced, #2c050b);
+	--color-surfaceContainerLowest: light-dark(#ffffff, #000000);
+	--color-surfaceBright: light-dark(#fff4f4, #4a2429);
+	--color-surfaceDim: light-dark(#e9c8cb, #190205);
+	--color-outline: light-dark(#a2676b, #a0656a);
+	--color-outlineVariant: light-dark(#de9ca0, #6b393e);
+	--color-shadow: light-dark(#000000, #000000);
+	--color-scrim: light-dark(#000000, #000000);
+	--color-inverseSurface: light-dark(#66383d, #ffdedf);
+	--color-inverseOnSurface: light-dark(#ffeff0, #4d2126);
+	--color-inversePrimary: light-dark(#ffb4a7, #af281a);
+}

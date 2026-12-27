@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" class="dark" data-theme="dark" data-sveltekit-preload-data="false">
+	<head>
+		<meta charset="utf-8">
+
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover"
+		>
+		%snae.theme-color-meta%
+
+		<link rel="icon" href="%sveltekit.assets%/icons/adi-music.svg" type="image/svg+xml">
+		<link rel="icon" href="%sveltekit.assets%/icons/adi-music-512.png" type="image/png" sizes="512x512">
+		<link rel="apple-touch-icon" href="%sveltekit.assets%/icons/adi-music-180.png" sizes="180x180">
+
+		<meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
+
+		<link
+			rel="preload"
+			href="%sveltekit.assets%/fonts/AlloVariable-Round100.woff2"
+			as="font"
+			type="font/woff2"
+			crossorigin="anonymous"
+		>
+		%snae.import-map% %sveltekit.head%
+
+		<link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest">
+	</head>
+
+	<body>
+		<noscript>Please enable Javascript in order to use this app.</noscript>
+		<div id="unsupported-browser" hidden class="m-auto rounded-2xl bg-[dimgray] p-5 text-[white]">
+			<div>
+				This browser does not support required technologies for this app to function correctly.
+			</div>
+			<div>Please upgrade your browser to the latest version of:</div>
+			<a class="link text-primary" href="https://www.mozilla.org/en-US/firefox/new/">Firefox</a>
+			<a class="link text-primary" href="https://www.microsoft.com/en-us/windows/microsoft-edge">
+				Edge
+			</a>
+			<a class="link text-primary" href="https://www.google.com/chrome/">Chrome</a>
+			<a class="link text-primary" href="https://www.apple.com/safari/">Safari</a>
+		</div>
+		%snae.svg-icons-paths%
+
+		<div id="app">%sveltekit.body%</div>
+
+		<script defer src="%sveltekit.assets%/supported-browser-check.js"></script>
+	</body>
+</html>

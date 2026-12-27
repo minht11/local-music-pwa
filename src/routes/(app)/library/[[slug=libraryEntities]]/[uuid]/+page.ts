@@ -1,0 +1,159 @@
+import { error, redirect } from '@sveltejs/kit'
+import { goto } from '$app/navigation'
+import { resolve } from '$app/paths'
+import { type DbValue, getDatabase } from '#lib/db/database.ts'
+import { keyRangeOnly } from '#lib/db/key-range.ts'
+import { createPageQuery, type PageQueryResult } from '#lib/db/query/page-query.svelte.ts'
+import { dbGetAlbumTracksIdsByName } from '#lib/library/get/ids.ts'
+import { getLibraryValue } from '#lib/library/get/value.ts'
+import {
+	FAVORITE_PLAYLIST_ID,
+	FAVORITE_PLAYLIST_UUID,
+	type LibraryStoreName,
+	type PlaylistEntry,
+} from '#lib/library/types.ts'
+import type { PageLoad } from './$types.d.ts'
+
+type DetailsSlug = Exclude<LibraryStoreName, 'tracks'>
+
+const createDetailsPageQuery = <T extends DetailsSlug>(
+	storeName: T,
+	id: number,
+): Promise<PageQueryResult<DbValue<T>>> => {
+	const query = createPageQuery({
+		key: () => [storeName, id],
+		fetcher: () => getLibraryValue(storeName, id),
+		onDatabaseChange: (changes, actions) => {
+			for (const change of changes) {
+				if (change.storeName === storeName && change.key === id) {
+					if (change.operation === 'delete') {
+						void goto(resolve(`library/${storeName}`), { replace: true })
+						return
+					}
+
+					// We always refetch because in most cases we would just hit Library Value Cache
+					actions.refetch()
+					break
+				}
+			}
+		},
+	})
+
+	return query
+}
+
+export interface TracksQueryRegularResult {
+	trackIds: number[]
+}
+
+const createTracksPageQuery = <Slug extends Exclude<DetailsSlug, 'playlists'>>(
+	storeName: Slug,
+	itemName: () => string,
+): Promise<PageQueryResult<TracksQueryRegularResult>> => {
+	const query = createPageQuery({
+		key: () => [storeName, itemName()],
+		fetcher: async ([, name]): Promise<TracksQueryRegularResult> => {
+			const db = await getDatabase()
+
+			let keys: number[]
+			if (storeName === 'albums') {
+				keys = await dbGetAlbumTracksIdsByName(name)
+			} else {
+				keys = await db.getAllKeysFromIndex(
+					'tracks',
+					'artists',
+					keyRangeOnly<'tracks', 'artists'>(name),
+				)
+			}
+
+			return { trackIds: keys }
+		},
+		onDatabaseChange: (changes, actions) => {
+			for (const change of changes) {
+				if (change.storeName === 'tracks') {
+					// We can't know the order
+					actions.refetch()
+
+					break
+				}
+			}
+		},
+	})
+
+	return query
+}
+
+export interface PlaylistTracksQueryResult {
+	entries: PlaylistEntry[]
+}
+
+const createPlaylistTracksPageQuery = (
+	playlistId: number,
+): Promise<PageQueryResult<PlaylistTracksQueryResult>> => {
+	const query = createPageQuery({
+		key: () => [playlistId],
+		fetcher: async (): Promise<PlaylistTracksQueryResult> => {
+			const db = await getDatabase()
+
+			return {
+				entries: await db.getAllFromIndex('playlistEntries', 'playlistId', playlistId),
+			}
+		},
+		onDatabaseChange: (changes, actions) => {
+			for (const change of changes) {
+				if (
+					change.storeName === 'playlistEntries' &&
+					change.value.playlistId === playlistId
+				) {
+					// We can't know the order
+					actions.refetch()
+
+					break
+				}
+			}
+		},
+	})
+
+	return query
+}
+
+interface LoadResult {
+	slug: DetailsSlug
+	itemQuery: PageQueryResult<DbValue<DetailsSlug>>
+	tracksQuery: PageQueryResult<TracksQueryRegularResult | PlaylistTracksQueryResult>
+}
+
+export const load: PageLoad = async (event): Promise<LoadResult> => {
+	const { slug } = event.params
+	if (!slug || slug === 'tracks') {
+		redirect(303, '/library/tracks')
+	}
+
+	const uuid = event.params.uuid
+	if (!uuid) {
+		error(404)
+	}
+
+	let id: number | undefined
+	if (uuid === FAVORITE_PLAYLIST_UUID) {
+		id = FAVORITE_PLAYLIST_ID
+	} else {
+		const db = await getDatabase()
+		id = await db.getKeyFromIndex(slug, 'uuid', uuid)
+	}
+
+	if (!id) {
+		error(404)
+	}
+
+	const itemQuery = await createDetailsPageQuery(slug, id)
+	const tracksQuery = await (slug === 'playlists'
+		? createPlaylistTracksPageQuery(id)
+		: createTracksPageQuery(slug, () => itemQuery.value.name))
+
+	return {
+		slug,
+		itemQuery,
+		tracksQuery,
+	}
+}
