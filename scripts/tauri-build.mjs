@@ -23,8 +23,8 @@ function supportsIconComposer() {
 		stdio: ['ignore', 'pipe', 'pipe'],
 	})
 	if (result.status !== 0) return false
-	const version = `${result.stdout ?? ''}\\n${result.stderr ?? ''}`
-	const match = version.match(/\\bXcode\\s+(\\d+)/)
+	const version = result.stdout ?? ''
+	const match = version.match(/Xcode ([0-9]+)/)
 	return Boolean(match && Number(match[1]) >= 26)
 }
 
