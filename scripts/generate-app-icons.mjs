@@ -16,7 +16,7 @@ const webOutput = resolve(root, 'static/icons')
 // room instead of filling the entire icon well.
 const sourcePng = await readFile(renderedIcon)
 const sourceData = `data:image/png;base64,${sourcePng.toString('base64')}`
-const inset = 84
+const inset = 150
 const artworkSize = 1024 - inset * 2
 const artwork = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><image href="${sourceData}" x="${inset}" y="${inset}" width="${artworkSize}" height="${artworkSize}"/></svg>`
 
