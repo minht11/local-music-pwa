@@ -28,6 +28,24 @@ let pendingPayload: DiscordPresencePayload | null = null
 let clearPending = false
 let flushPromise: Promise<void> | null = null
 
+// Playback position ticks can arrive before artwork resolution finishes. Never
+// let a tick with an empty artworkUrl erase a cover already published for the
+// same track (which makes Discord fall back to the application icon).
+let retainedArtworkTrack: string | null = null
+let retainedArtworkUrl: string | undefined
+
+const withRetainedArtwork = (payload: DiscordPresencePayload): DiscordPresencePayload => {
+	const trackKey = `${payload.title.trim().toLocaleLowerCase()}\u0000${payload.artist.trim().toLocaleLowerCase()}`
+	if (trackKey !== retainedArtworkTrack) {
+		retainedArtworkTrack = trackKey
+		retainedArtworkUrl = undefined
+	}
+
+	const candidate = payload.artworkUrl?.trim()
+	if (candidate?.startsWith('https://')) retainedArtworkUrl = candidate
+	return { ...payload, artworkUrl: retainedArtworkUrl }
+}
+
 const flushPresenceQueue = (): Promise<void> => {
 	if (flushPromise) return flushPromise
 
@@ -64,12 +82,14 @@ const flushPresenceQueue = (): Promise<void> => {
 }
 
 export const updateDiscordPresence = (payload: DiscordPresencePayload): Promise<void> => {
-	pendingPayload = payload
+	pendingPayload = withRetainedArtwork(payload)
 	clearPending = false
 	return flushPresenceQueue()
 }
 
 export const clearDiscordPresence = (): Promise<void> => {
+	retainedArtworkTrack = null
+	retainedArtworkUrl = undefined
 	pendingPayload = null
 	clearPending = true
 	return flushPresenceQueue()
