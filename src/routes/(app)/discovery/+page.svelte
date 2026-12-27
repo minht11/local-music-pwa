@@ -558,7 +558,8 @@
 		if (!isDesktopApp()) {
 			void goto('/library/tracks', { replaceState: true })
 			return
-		}		void loadSavedDiscoverySongs()
+		}
+		void loadSavedDiscoverySongs()
 
 		window.addEventListener('online', handleOnline)
 		window.addEventListener('offline', handleOffline)
