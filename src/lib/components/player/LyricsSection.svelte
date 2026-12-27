@@ -52,15 +52,21 @@
 
 	function lyricsSourceLabel(data: LyricsResponse | null): string | null {
 		const isStorageLabel = (value: string) =>
-			['local', 'cache', 'cached'].includes(value.trim().toLowerCase())
+			['local', 'cache', 'cached', 'unknown'].includes(value.trim().toLowerCase())
 
+		// Show the origin/provider, never the storage location ("Local" or "Cache").
 		const provider = data?.lyrics?.provider?.trim()
 		if (provider && !isStorageLabel(provider)) return provider
 
-		// "Local" describes where lyrics were read from, not who supplied them.
-		// Prefer the original provider recorded in the API response.
 		const source = data?.sources?.find(value => value.trim() && !isStorageLabel(value))
-		return source?.trim() || null
+		if (source) return source.trim()
+
+		// API responses may include provider status metadata even when the
+		// primary provider field only says the result was stored locally.
+		const successfulProvider = data?.providerStatuses?.find(status =>
+			status.ok && status.provider.trim() && !isStorageLabel(status.provider)
+		)
+		return successfulProvider?.provider.trim() || null
 	}
 
 	function escapeXml(value: string) {
