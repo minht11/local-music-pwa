@@ -2,7 +2,7 @@ import { SvelteMap } from 'svelte/reactivity'
 import { AudioGraph } from '#lib/audio/audio-graph.svelte.ts'
 import { PlaybackController, type TrackLoader } from '#lib/audio/playback-controller.svelte.ts'
 import { onDatabaseChange } from '#lib/db/events.ts'
-import { getInnerTubePlayer, isDesktopApp, resolveInnerTubeMetadata, searchInnerTube } from '#lib/discovery/innertube.ts'
+import { isDesktopApp, resolveInnerTubeMetadata, searchInnerTube } from '#lib/discovery/innertube.ts'
 import { saveDiscoveryTrack } from '#lib/discovery/save-track.ts'
 import {
 	clearDiscordPresence,
@@ -275,30 +275,9 @@ export class PlayerStore {
 	#loadYouTubeAudio = async (videoId: string, fallbackDuration: number) => {
 		if (typeof navigator !== 'undefined' && !navigator.onLine) return { status: 'error' as const }
 
-		// Prefer the direct audio-only adaptive stream. The hidden iframe remains
-		// a compatibility fallback for videos that do not expose an audio URL.
-		let timeoutId: number | undefined
-		try {
-			const info = await Promise.race([
-				getInnerTubePlayer(videoId),
-				new Promise<never>((_, reject) => {
-					timeoutId = window.setTimeout(() => reject(new Error('InnerTube audio lookup timed out.')), 5000)
-				}),
-			])
-			if (info.audioUrl?.startsWith('https://')) {
-				return {
-					status: 'stream' as const,
-					url: info.audioUrl,
-					codec: info.mimeType ?? '',
-					duration: info.durationSeconds || fallbackDuration,
-				}
-			}
-		} catch {
-			// Fall back to the embedded player when direct audio is unavailable.
-		} finally {
-			if (timeoutId !== undefined) window.clearTimeout(timeoutId)
-		}
-
+		// Use the embedded YouTube player for streaming. Direct adaptive audio URLs
+		// are not consistently playable inside WebViews and can fail after metadata
+		// loads, leaving no reliable recovery path.
 		return { status: 'youtube' as const, videoId, duration: fallbackDuration }
 	}
 
