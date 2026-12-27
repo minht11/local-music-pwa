@@ -91,7 +91,7 @@
 					genre: track.genre?.[0],
 					isExplicit: false,
 				})
-				trackId = saved.trackId
+				trackId = saved
 				savedTrackId = trackId
 			}
 
