@@ -87,6 +87,20 @@ const updateWindowTileBarColor = (isDark: boolean) => {
 }
 
 export const setupTheme = (): void => {
+
+	// Apply saved user CSS on every route, not only while Settings is mounted.
+	const applyCustomCss = () => {
+		let styleElement = document.getElementById('adi-music-custom-css') as HTMLStyleElement | null
+		if (!styleElement) {
+			styleElement = document.createElement('style')
+			styleElement.id = 'adi-music-custom-css'
+			document.head.append(styleElement)
+		}
+		styleElement.textContent = localStorage.getItem('adi-music-custom-css-enabled') !== 'false' ? localStorage.getItem('adi-music-custom-css') ?? '' : ''
+	}
+	applyCustomCss()
+	window.addEventListener('adi-music-custom-css-change', applyCustomCss)
+
 	const player = usePlayer()
 	const mainStore = useMainStore()
 	let updateGeneration = 0
