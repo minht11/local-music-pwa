@@ -516,6 +516,9 @@ export class PlayerStore {
 				this.#history.begin(entry.trackId)
 			}
 			void this.#controller.play(entry.trackId, { ...options, fromBeginning: true })
+			if (external?.youtubeVideoId && this.#radioEnabled) {
+				void this.#prefetchRadioQueue(external)
+			}
 		}
 	}
 
@@ -693,6 +696,75 @@ export class PlayerStore {
 		this.#beginEntryPlayback(this.#queue.setSource([id], 0))
 	}
 
+
+	#radioPrefetchGeneration: number | null = null
+
+	/**
+	 * Populate the visible upcoming queue while a Discovery radio track is
+	 * playing. These are metadata-only library entries: audio is still streamed
+	 * when each row starts, never downloaded in the background.
+	 */
+	#prefetchRadioQueue = async (current: Track & { youtubeVideoId?: string }): Promise<void> => {
+		const generation = this.#radioGeneration
+		const currentVideoId = current.youtubeVideoId
+		if (
+			!this.#radioEnabled ||
+			!currentVideoId ||
+			this.#radioPrefetchGeneration === generation ||
+			this.#queue.count('manual') > 2 ||
+			this.#queue.count('source') > 0
+		) return
+
+		this.#radioPrefetchGeneration = generation
+		const artist = current.artists?.filter(Boolean).join(', ') || 'Music'
+		const genre = current.genre?.filter(Boolean)[0] || ''
+		const title = current.name || ''
+		const queries = [
+			[artist, genre, 'songs'].filter(Boolean).join(' '),
+			['songs like', title, artist].filter(Boolean).join(' '),
+			[genre, 'popular songs'].filter(Boolean).join(' '),
+		].filter((query, index, all) => query.trim() && all.indexOf(query) === index)
+
+		try {
+			const results = await Promise.allSettled(queries.map(query => searchInnerTube(query)))
+			if (generation !== this.#radioGeneration) return
+			const candidates = new Map<string, (typeof results)[number] extends PromiseFulfilledResult<infer T> ? T[number] : never>()
+			for (const result of results) {
+				if (result.status !== 'fulfilled') continue
+				for (const candidate of result.value) {
+					if (!candidate.videoId || !candidate.title || this.#radioSeenVideoIds.has(candidate.videoId)) continue
+					if (candidate.videoId === currentVideoId) continue
+					candidates.set(candidate.videoId, candidate)
+					if (candidates.size >= 5) break
+				}
+				if (candidates.size >= 5) break
+			}
+			if (candidates.size === 0 || generation !== this.#radioGeneration) return
+
+			const selected = [...candidates.values()]
+			const ids = await Promise.all(selected.map(candidate => saveDiscoveryTrack({
+				id: candidate.videoId,
+				source: 'youtube',
+				name: candidate.title,
+				artist: candidate.artist || 'Unknown artist',
+				album: candidate.album || 'Single',
+				year: candidate.year,
+				genre: candidate.genre || genre || 'Music',
+				duration: candidate.duration.split(':').reduce((total, part) => total * 60 + Number(part || 0), 0),
+				artwork: candidate.thumbnail?.startsWith('https://') ? candidate.thumbnail : undefined,
+				audioData: '',
+				mimeType: 'audio/mp4',
+				extension: 'm4a',
+			})))
+			if (generation !== this.#radioGeneration || this.#queue.count('manual') > 2) return
+			for (const candidate of selected) this.#rememberRadioVideoId(candidate.videoId)
+			this.#queue.enqueue(ids, 'last')
+		} catch {
+			// Keep the current stream playing if recommendations are unavailable.
+		} finally {
+			if (this.#radioPrefetchGeneration === generation) this.#radioPrefetchGeneration = null
+		}
+	}
 
 	#playRadioNext = async (current: Track & { youtubeVideoId?: string; artworkUrl: string }): Promise<void> => {
 		const generation = this.#radioGeneration
