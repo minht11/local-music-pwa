@@ -8,6 +8,11 @@ const iconComposerFile = resolve(root, 'ios icons/music.icon')
 const iconOutput = resolve(root, 'src-tauri/icons')
 const args = ['dlx', '@tauri-apps/cli', 'build']
 
+// Tauri's built-in macOS DMG script can intermittently fail on hosted runners
+// with `hdiutil: create failed - Resource busy`. Build the .app and updater
+// archive with Tauri, then create the DMG ourselves with isolated temp files
+// and bounded retries.
+
 function run(command, commandArgs, options = {}) {
 	const result = spawnSync(command, commandArgs, {
 		stdio: 'inherit',
@@ -72,7 +77,46 @@ if (process.platform === 'darwin' && supportsIconComposer()) {
 	console.warn('Xcode 26+ actool not found; using rendered .icns fallback.')
 }
 
+if (process.platform === 'darwin') {
+	// Avoid Tauri's bundle_dmg.sh; it is the source of intermittent hdiutil
+	// Resource busy failures on GitHub-hosted macOS runners.
+	args.push('--bundles', 'app')
+}
+
 run('pnpm', args, {
 	shell: process.platform === 'win32',
 	env: { ...process.env, PUBLIC_FALLBACK_PAGE: '/index.html' },
 })
+
+if (process.platform === 'darwin') {
+	const bundleRoot = resolve(root, 'src-tauri/target/release/bundle')
+	const appPath = resolve(bundleRoot, 'macos/Adi Music.app')
+	const dmgDirectory = resolve(bundleRoot, 'dmg')
+	const dmgPath = resolve(dmgDirectory, 'Adi Music_aarch64.dmg')
+	const temporaryDmg = resolve(dmgDirectory, `.adi-music-${process.pid}.dmg`)
+	const { mkdirSync, existsSync, renameSync, unlinkSync } = await import('node:fs')
+
+	if (!existsSync(appPath)) throw new Error(`Expected macOS app bundle was not created: ${appPath}`)
+	mkdirSync(dmgDirectory, { recursive: true })
+
+	let created = false
+	for (let attempt = 1; attempt <= 3; attempt += 1) {
+		try {
+			if (existsSync(temporaryDmg)) unlinkSync(temporaryDmg)
+			run('hdiutil', [
+				'create', '-quiet', '-volname', 'Adi Music',
+				'-srcfolder', appPath, '-ov', '-format', 'UDZO', temporaryDmg,
+			])
+			renameSync(temporaryDmg, dmgPath)
+			created = true
+			break
+		} catch (error) {
+			if (existsSync(temporaryDmg)) unlinkSync(temporaryDmg)
+			if (attempt === 3) throw error
+			console.warn(`DMG creation attempt ${attempt} failed; retrying after a short delay.`)
+			await new Promise(resolveDelay => setTimeout(resolveDelay, attempt * 2000))
+		}
+	}
+	if (!created) throw new Error('Unable to create the macOS DMG after three attempts.')
+	console.log(`Created macOS installer: ${dmgPath}`)
+}
