@@ -399,7 +399,7 @@ export class PlayerStore {
 		duration: number
 		genre: string
 		year?: string
-	}): number => {
+	}, retainOnly = true): number => {
 		const id = this.#nextExternalTrackId--
 		const external = {
 			id,
@@ -424,7 +424,12 @@ export class PlayerStore {
 			artworkUrl: track.artwork,
 		} as unknown as Track & { youtubeVideoId: string; artworkUrl: string }
 		this.#externalTracks.set(id, external)
-		this.#retainOnlyExternalTrack(id)
+		if (retainOnly) this.#retainOnlyExternalTrack(id)
+		while (this.#externalTracks.size > 250) {
+			const oldestId = this.#externalTracks.keys().next().value
+			if (oldestId === undefined) break
+			this.#externalTracks.delete(oldestId)
+		}
 		return id
 	}
 
@@ -615,20 +620,9 @@ export class PlayerStore {
 		for (const track of tracks) {
 			this.#rememberRadioVideoId(track.videoId)
 		}
-		const ids = await Promise.all(tracks.map((track) => saveDiscoveryTrack({
-			id: track.videoId,
-			source: 'youtube',
-			name: track.name,
-			artist: track.artist,
-			album: track.album,
-			year: track.year,
-			genre: track.genre,
-			duration: track.duration,
-			artwork: track.artwork.startsWith('https://') ? track.artwork : undefined,
-			audioData: '',
-			mimeType: 'audio/mp4',
-			extension: 'm4a',
-		})))
+		// Keep Discovery queue rows transient: they stream on demand and must never
+		// be persisted as library downloads just because they are queued.
+		const ids = tracks.map((track) => this.#registerExternalYouTubeTrack(track, false))
 		const clampedIndex = Math.max(0, Math.min(startIndex, ids.length - 1))
 		this.lastTrackId = null
 		this.#beginEntryPlayback(this.#queue.setSource(ids, clampedIndex))
