@@ -360,9 +360,7 @@
 		setBusy(song.videoId, true)
 		error = ''
 		try {
-			// A favorite stores its metadata in the local library without forcing an
-			// audio download. It must remain unavailable for offline playback until
-			// the user explicitly downloads the audio.
+			// Favouriting saves metadata only. Playback remains streamed, not cached offline.
 			const trackId = await saveDiscoveryTrack({
 				id: song.videoId,
 				source: 'youtube',
