@@ -382,6 +382,9 @@ export class PlayerStore {
 		})
 	}
 
+	/** Resolve transient streamed tracks for queue rows without touching IndexedDB. */
+	getExternalTrack = (id: number) => this.#externalTracks.get(id)
+
 	#currentExternalTrack = () => {
 		const currentId = this.#queue.current?.trackId
 		return currentId !== undefined && currentId < 0
