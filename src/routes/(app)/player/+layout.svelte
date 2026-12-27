@@ -37,7 +37,7 @@ import { fade } from 'svelte/transition'
 
 	$effect(() => {
 		if (player.queue.current === null) {
-			void goto(resolve('/library/tracks'), { replaceState: true })
+			void goto(resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' }), { replaceState: true })
 		}
 	})
 	let isAudioControlsOpen = $state(false)
@@ -197,7 +197,7 @@ import { fade } from 'svelte/transition'
 				{#if layoutMode === 'list'}
 					<Button
 						as="a"
-					href={resolve('/player/queue')}
+					href={resolve('/(app)/player/queue')}
 						kind="toned-low"
 						class="col-start-2 min-w-0 gap-1 px-3 text-label-md [&_svg]:size-5"
 						onclick={() => (isLyricsTabOpen = true)}
@@ -207,7 +207,7 @@ import { fade } from 'svelte/transition'
 					</Button>
 					<Button
 						as="a"
-					href={resolve('/player/queue')}
+					href={resolve('/(app)/player/queue')}
 						kind="toned-low"
 						class="col-start-3 min-w-0 gap-1 px-3 text-label-md [&_svg]:size-5"
 						onclick={() => (isLyricsTabOpen = false)}
@@ -248,11 +248,11 @@ import { fade } from 'svelte/transition'
 				>
 					<NophButton value="queue" size="s" onclick={() => {
 						isLyricsTabOpen = false
-						void goto(resolve('player/queue'), { replace: true })
+						void goto(resolve('/(app)/player/queue'), { replace: true })
 					}}>{m.queue()}</NophButton>
 					<NophButton value="history" size="s" onclick={() => {
 						isLyricsTabOpen = false
-						void goto(resolve('player/history'), { replace: true })
+						void goto(resolve('/(app)/player/history'), { replace: true })
 					}}>{m.playerHistory()}</NophButton>
 					<NophButton value="lyrics" size="s" onclick={() => {
 						isLyricsTabOpen = true
