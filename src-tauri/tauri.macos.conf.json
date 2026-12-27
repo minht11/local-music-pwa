@@ -1,10 +1,6 @@
 {
   "bundle": {
-    "resources": {
-      "icons/Assets.car": "Assets.car"
-    },
-    "macOS": {
-      "infoPlist": "Info.plist"
-    }
+    "resources": { "icons/Assets.car": "Assets.car" },
+    "macOS": { "infoPlist": "Info.plist" }
   }
 }
