@@ -33,9 +33,6 @@ const renderedLayers = await Promise.all(
 		const id = `icon-layer-${index}`
 		const artwork = `<g id="${id}" transform="${transform}">${inner(svg, name)}</g>`
 
-		// Apple's .icon metadata marks these layers as glass. Raster formats
-		// (PNG/ICNS) cannot carry that metadata, so reproduce its translucent
-		// surface and soft specular highlights before exporting those formats.
 		if (!layer.glass) return artwork
 		return `${artwork}
 			<mask id="glass-mask-${index}">
@@ -66,7 +63,7 @@ const artwork = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www
 </svg>`
 await mkdir(webOutput, { recursive: true })
 await writeFile(resolve(webOutput, 'adi-music.svg'), artwork)
-const sizes = [16, 32, 48, 64, 128, 192, 256, 512, 1024]
+const sizes = [16, 32, 48, 64, 128, 180, 192, 256, 512, 1024]
 const pngs = new Map()
 
 await mkdir(output, { recursive: true })
@@ -79,6 +76,7 @@ for (const size of sizes) {
 		await writeFile(resolve(output, `icon-${size}.png`), png)
 	}
 }
+await writeFile(resolve(webOutput, 'adi-music-180.png'), pngs.get(180))
 await writeFile(resolve(webOutput, 'adi-music-192.png'), pngs.get(192))
 await writeFile(resolve(webOutput, 'adi-music-512.png'), pngs.get(512))
 
