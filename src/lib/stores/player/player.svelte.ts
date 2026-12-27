@@ -3,7 +3,6 @@ import { AudioGraph } from '#lib/audio/audio-graph.svelte.ts'
 import { PlaybackController, type TrackLoader } from '#lib/audio/playback-controller.svelte.ts'
 import { onDatabaseChange } from '#lib/db/events.ts'
 import { isDesktopApp, resolveInnerTubeMetadata, searchInnerTube } from '#lib/discovery/innertube.ts'
-import { saveDiscoveryTrack } from '#lib/discovery/save-track.ts'
 import {
 	clearDiscordPresence,
 	isDiscordPresenceEnabled,
@@ -642,20 +641,8 @@ export class PlayerStore {
 		position: 'next' | 'end' = 'end',
 	): Promise<void> => {
 		if (typeof navigator !== 'undefined' && !navigator.onLine) return
-		const id = await saveDiscoveryTrack({
-			id: track.videoId,
-			source: 'youtube',
-			name: track.name,
-			artist: track.artist,
-			album: track.album,
-			year: track.year,
-			genre: track.genre,
-			duration: track.duration,
-			artwork: track.artwork.startsWith('https://') ? track.artwork : undefined,
-			audioData: '',
-			mimeType: 'audio/mp4',
-			extension: 'm4a',
-		})
+		// Queue-only Discovery entries are transient stream tracks, not library items.
+		const id = this.#registerExternalYouTubeTrack(track, false)
 		this.#queue.enqueue([id], position === 'next' ? 'next' : 'last')
 	}
 
@@ -747,20 +734,17 @@ export class PlayerStore {
 			if (candidates.size === 0 || generation !== this.#radioGeneration) return
 
 			const selected = [...candidates.values()]
-			const ids = await Promise.all(selected.map(candidate => saveDiscoveryTrack({
-				id: candidate.videoId,
-				source: 'youtube',
+			// Radio recommendations also remain transient and stream only on playback.
+			const ids = selected.map(candidate => this.#registerExternalYouTubeTrack({
+				videoId: candidate.videoId,
 				name: candidate.title,
 				artist: candidate.artist || 'Unknown artist',
 				album: candidate.album || 'Single',
-				year: candidate.year,
-				genre: candidate.genre || genre || 'Music',
+				artwork: candidate.thumbnail || '',
 				duration: candidate.duration.split(':').reduce((total, part) => total * 60 + Number(part || 0), 0),
-				artwork: candidate.thumbnail?.startsWith('https://') ? candidate.thumbnail : undefined,
-				audioData: '',
-				mimeType: 'audio/mp4',
-				extension: 'm4a',
-			})))
+				genre: candidate.genre || genre || 'Music',
+				year: candidate.year,
+			}, false))
 			if (generation !== this.#radioGeneration || this.#queue.count('manual') > 2) return
 			for (const candidate of selected) this.#rememberRadioVideoId(candidate.videoId)
 			this.#queue.enqueue(ids, 'last')
