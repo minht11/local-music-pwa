@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { LinearProgress, Search } from 'noph-ui'
+	import { Search } from 'noph-ui'
 	import { onMount } from 'svelte'
 	import { goto } from '$app/navigation'
 	import { ripple } from '#lib/attachments/ripple.ts'
@@ -10,12 +10,10 @@
 	import LibraryNavigation from '#lib/components/LibraryNavigation.svelte'
 	import { getDatabase } from '#lib/db/database.ts'
 	import { onDatabaseChange } from '#lib/db/events.ts'
-	import { discoveryDownloads } from '#lib/discovery/download-manager.svelte.ts'
 	import {
 		isDesktopApp,
 		resolveInnerTubeMetadata,
 		searchInnerTube,
-		type YtdlpAudioFormat,
 	} from '#lib/discovery/innertube.ts'
 	import {
 		cacheSearchResults,
@@ -48,11 +46,6 @@
 		{ label: 'Bollywood', query: 'top bollywood songs' },
 	] as const
 
-	const FORMAT_OPTIONS: readonly { value: YtdlpAudioFormat; label: string }[] = [
-		{ value: 'm4a', label: 'M4A' },
-		{ value: 'mp3', label: 'MP3' },
-		{ value: 'opus', label: 'Opus' },
-	]
 
 	const player = usePlayer()
 	const dialogs = useDialogsStore()
@@ -75,8 +68,6 @@
 	let isOnline = $state(typeof navigator === 'undefined' ? true : navigator.onLine)
 	let requestId = 0
 	let playbackRequestId = 0
-
-	const ytdlpStatus = $derived(discoveryDownloads.ytdlpStatus)
 	const activeVideoId = $derived.by(() => {
 		const track = player.activeTrack
 		if (!track) {
@@ -347,8 +338,7 @@
 		if (playbackRequest !== playbackRequestId) return
 
 		// Selecting a Discovery result starts remote YouTube playback directly.
-		// Audio is streamed by the YouTube player engine; only the Download action
-		// calls discoveryDownloads.ensureTrackInLibrary and stores audio offline.
+		// Discovery playback streams directly; favourites and playlists store metadata only.
 		player.playYouTubeTrack({
 			videoId: song.videoId,
 			name: song.title,
@@ -408,25 +398,6 @@
 			error = cause instanceof Error ? cause.message : 'Could not update Favorites.'
 		} finally {
 			setBusy(song.videoId, false)
-		}
-	}
-
-	const downloadSong = async (song: DiscoverySong) => {
-		if (discoveryDownloads.isDownloading(song.videoId)) {
-			return
-		}
-		error = ''
-		try {
-			const result = await discoveryDownloads.ensureTrackInLibrary(song)
-			await refreshLibraryStates(activeTab === 'saved' ? savedSongs : songs)
-			snackbar({
-				id: `discovery-dl-${song.videoId}`,
-				message: result.alreadyDownloaded
-					? m.discoveryAlreadyInLibrary()
-					: m.discoveryDownloadedToLibrary(),
-			})
-		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Could not download this song.'
 		}
 	}
 
@@ -556,10 +527,6 @@
 					label: m.libraryAddToPlaylist(),
 					action: () => void addSongToPlaylist(song),
 				},
-				{
-					label: state?.isDownloaded ? m.discoverySavedOffline() : m.discoveryDownload(),
-					action: () => void downloadSong(song),
-				},
 				{ separator: true },
 				{
 					label: 'Refresh metadata',
@@ -591,10 +558,7 @@
 		if (!isDesktopApp()) {
 			void goto('/library/tracks', { replaceState: true })
 			return
-		}
-		void discoveryDownloads.checkStatus()
-		void discoveryDownloads.ensureListener()
-		void loadSavedDiscoverySongs()
+		}		void loadSavedDiscoverySongs()
 
 		window.addEventListener('online', handleOnline)
 		window.addEventListener('offline', handleOffline)
@@ -655,30 +619,6 @@
 				{/if}
 			</div>
 
-			<div class="flex items-center gap-2">
-				{#if ytdlpStatus?.available}
-					<div
-						class="flex items-center gap-1 rounded-full bg-surfaceContainerHigh p-1"
-						role="group"
-						aria-label="Download format"
-					>
-						{#each FORMAT_OPTIONS as opt (opt.value)}
-							<button
-								type="button"
-								class={[
-									'interactable rounded-full px-3 py-1 text-label-sm font-medium transition-colors',
-									discoveryDownloads.preferredFormat === opt.value
-										? 'bg-primary text-onPrimary'
-										: 'text-onSurfaceVariant hover:text-onSurface',
-								]}
-								onclick={() => (discoveryDownloads.preferredFormat = opt.value)}
-							>
-								{opt.label}
-							</button>
-						{/each}
-					</div>
-				{/if}
-			</div>
 		</div>
 
 		<div class="discovery-search w-full max-w-2xl">
@@ -789,8 +729,6 @@
 		{:else if displayedSongs.length}
 			{#if featuredSong}
 				{@const featuredState = libraryStates.get(featuredSong.videoId)}
-				{@const featuredDl = discoveryDownloads.getState(featuredSong.videoId)}
-				{@const featuredDownloading = discoveryDownloads.isDownloading(featuredSong.videoId)}
 				{@const isFeaturedPlaying = activeVideoId === featuredSong.videoId}
 				<div
 					class={[
@@ -864,16 +802,6 @@
 							</p>
 						</button>
 
-						{#if featuredDownloading && featuredDl}
-							<div class="mt-1 flex max-w-sm flex-col gap-1">
-								<LinearProgress value={featuredDl.progress} max={100} />
-								<span class="text-label-sm text-onSurfaceVariant">
-									{featuredDl.stage === 'embedding'
-										? 'Embedding metadata & artwork…'
-										: `${Math.round(featuredDl.progress)}%${featuredDl.speed ? ` · ${featuredDl.speed}` : ''}`}
-								</span>
-							</div>
-						{/if}
 
 						<div class="mt-2 flex flex-wrap items-center gap-2">
 							<Button kind="filled" onclick={() => void playSong(featuredSong, displayedSongs, 0)}>
@@ -888,13 +816,6 @@
 								tooltip={featuredState?.isFavorite ? m.trackRemoveFromFavorites() : m.trackAddToFavorites()}
 								disabled={busyTrackIds.has(featuredSong.videoId)}
 								onclick={() => void toggleSongFavorite(featuredSong)}
-							/>
-							<IconButton
-								icon={featuredDownloading ? 'cached' : featuredState?.isDownloaded ? 'check' : 'download'}
-								tooltip={featuredState?.isDownloaded ? m.discoverySavedOffline() : m.discoveryDownload()}
-								disabled={featuredDownloading}
-								class={featuredDownloading ? '[&_svg]:animate-spin' : undefined}
-								onclick={() => void downloadSong(featuredSong)}
 							/>
 							<IconButton
 								icon="addPlaylist"
@@ -916,8 +837,6 @@
 				{#each listSongs as song, idx (song.videoId)}
 					{@const realIndex = featuredSong ? idx + 1 : idx}
 					{@const state = libraryStates.get(song.videoId)}
-					{@const dlState = discoveryDownloads.getState(song.videoId)}
-					{@const isDownloading = discoveryDownloads.isDownloading(song.videoId)}
 					{@const isPlayingThis = activeVideoId === song.videoId}
 					{@const isEnriching = enrichingTrackIds.has(song.videoId)}
 					<div
@@ -996,18 +915,6 @@
 								</span>
 							</div>
 
-							{#if isDownloading && dlState}
-								<div class="mt-1.5 flex items-center gap-2">
-									<div class="w-32 sm:w-44">
-										<LinearProgress value={dlState.progress} max={100} />
-									</div>
-									<span class="text-label-sm text-onSurfaceVariant tabular-nums">
-										{dlState.stage === 'embedding'
-											? 'Tagging…'
-											: `${Math.round(dlState.progress)}%`}
-									</span>
-								</div>
-							{/if}
 						</button>
 
 						<div class="hidden items-center gap-2 sm:flex">
@@ -1034,17 +941,6 @@
 								disabled={busyTrackIds.has(song.videoId)}
 								class={state?.isFavorite ? 'text-primary!' : undefined}
 								onclick={() => void toggleSongFavorite(song)}
-							/>
-							<IconButton
-								icon={isDownloading ? 'cached' : state?.isDownloaded ? 'check' : 'download'}
-								tooltip={isDownloading
-									? `${Math.round(dlState?.progress ?? 0)}%`
-									: state?.isDownloaded
-										? m.discoverySavedOffline()
-										: m.discoveryDownload()}
-								disabled={isDownloading}
-								class={isDownloading ? '[&_svg]:animate-spin' : undefined}
-								onclick={() => void downloadSong(song)}
 							/>
 							<IconButton
 								icon="addPlaylist"
