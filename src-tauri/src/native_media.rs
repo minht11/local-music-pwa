@@ -183,9 +183,17 @@ pub async fn native_media_update(
             }
         }
 
-        reqwest::Url::from_file_path(&cover_path)
-            .ok()
-            .map(|url| url.to_string())
+        #[cfg(target_os = "windows")]
+        {
+            // souvlaki 0.9.3 strips file:// and expects a native Windows path.
+            Some(format!("file://{}", cover_path.display()))
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            reqwest::Url::from_file_path(&cover_path)
+                .ok()
+                .map(|url| url.to_string())
+        }
     } else {
         payload
             .artwork_url

@@ -2,9 +2,8 @@
 	import IconButton from '#lib/components/IconButton.svelte'
 	import { getDatabase } from '#lib/db/database.ts'
 	import { onDatabaseChange } from '#lib/db/events.ts'
-	import { discoveryDownloads } from '#lib/discovery/download-manager.svelte.ts'
-	import type { DiscoverySong } from '#lib/discovery/metadata-cache.ts'
-	import { discoveryTrackUuid } from '#lib/discovery/save-track.ts'
+		import type { DiscoverySong } from '#lib/discovery/metadata-cache.ts'
+	import { discoveryTrackUuid, saveDiscoveryTrack } from '#lib/discovery/save-track.ts'
 
 	const player = usePlayer()
 	const dialogs = useDialogsStore()
@@ -112,9 +111,8 @@
 		}
 		busyPlaylist = true
 		try {
-			const res = await discoveryDownloads.ensureTrackInLibrary(song)
-			await refreshDownloadedState(song.videoId, () => false)
-			dialogs.openDialog('addToPlaylist', [res.trackId])
+			const trackId = await saveDiscoveryTrack({ ...song, audioData: '', mimeType: 'audio/mp4', extension: 'm4a' })
+			dialogs.openDialog('addToPlaylist', [trackId])
 		} catch (error) {
 			snackbar({
 				id: `discovery-pl-err-${song.videoId}`,

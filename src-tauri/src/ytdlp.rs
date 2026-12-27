@@ -359,7 +359,7 @@ fn friendly_ytdlp_error(stderr: &str) -> String {
 }
 
 fn parse_progress_line(video_id: &str, line: &str) -> Option<YtdlpDownloadProgress> {
-    let payload = line.strip_prefix("download:")?;
+    let payload = line.strip_prefix("download:progress:")?;
     let parts: Vec<&str> = payload.split('|').collect();
     if parts.len() < 5 {
         return None;
@@ -585,14 +585,10 @@ async fn run_ytdlp_download(
         "--ignore-config".into(),
         "--no-playlist".into(),
         "--no-simulate".into(),
-        "--max-downloads".into(),
-        "1".into(),
-        "--playlist-items".into(),
-        "1".into(),
         "--newline".into(),
         "--progress".into(),
         "--progress-template".into(),
-        "download:%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s".into(),
+        "download:progress:%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s".into(),
         "--print".into(),
         "after_move:filepath:%(filepath)s".into(),
         "--print".into(),
@@ -901,7 +897,7 @@ mod tests {
     fn parses_ytdlp_progress_template() {
         let parsed = parse_progress_line(
             "ApXoWvfEYVU",
-            "download:45.2%|1572864|3479787|1.2MiB/s|00:02",
+            "download:progress:45.2%|1572864|3479787|1.2MiB/s|00:02",
         )
         .expect("should parse the exact yt-dlp progress-template output");
         assert_eq!(parsed.video_id, "ApXoWvfEYVU");
