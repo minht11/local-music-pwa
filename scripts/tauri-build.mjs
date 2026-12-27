@@ -38,6 +38,9 @@ if (process.platform === 'darwin' && supportsIconComposer()) {
 			'--target-device', 'mac',
 			'--minimum-deployment-target', '10.13',
 			'--app-icon', 'music',
+			'--enable-on-demand-resources', 'NO',
+			'--development-region', 'en',
+			'--include-all-app-icons',
 			'--output-partial-info-plist', resolve(temporaryOutput, 'icon-info.plist'),
 			'--errors', '--warnings',
 		])
