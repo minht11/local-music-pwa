@@ -4,78 +4,38 @@ import { fileURLToPath } from 'node:url'
 import { Resvg } from '@resvg/resvg-js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const iconSet = resolve(root, 'ios icons/music.icon')
-const assets = resolve(iconSet, 'Assets')
+const renderedIcon = resolve(
+	root,
+	'ios icons/music.icon/icon/Default/icon-1024.png',
+)
 const output = resolve(root, 'src-tauri/icons')
 const webOutput = resolve(root, 'static/icons')
-const definition = JSON.parse(await readFile(resolve(iconSet, 'icon.json'), 'utf8'))
-const layers = definition.groups?.[0]?.layers
 
-if (!Array.isArray(layers) || layers.length === 0) {
-	throw new Error('The iOS music.icon set does not contain any artwork layers.')
-}
+// Use Apple's already-rendered icon export as the source of truth. Do not
+// reconstruct the icon from icon.json / SVG layers: that loses the exact
+// exported appearance and can introduce visual differences.
+const sourcePng = await readFile(renderedIcon)
+const sourceData = `data:image/png;base64,${sourcePng.toString('base64')}`
+const artwork = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><image href="${sourceData}" width="1024" height="1024"/></svg>`
 
-const inner = (svg, name) => {
-	const start = svg.indexOf('>')
-	const end = svg.lastIndexOf('</svg>')
-	if (start < 0 || end <= start) throw new Error(`Could not parse ${name}`)
-	return svg.slice(start + 1, end)
-}
-
-const renderedLayers = await Promise.all(
-	[...layers].reverse().map(async (layer, index) => {
-		const name = layer['image-name']
-		if (!name) throw new Error('An icon layer is missing its image-name.')
-		const svg = await readFile(resolve(assets, name), 'utf8')
-		const scale = layer.position?.scale ?? 1
-		const [x = 0, y = 0] = layer.position?.['translation-in-points'] ?? [0, 0]
-		const transform = `translate(750 750) translate(${x} ${y}) scale(${scale}) translate(-750 -750)`
-		const id = `icon-layer-${index}`
-		const artwork = `<g id="${id}" transform="${transform}">${inner(svg, name)}</g>`
-
-		if (!layer.glass) return artwork
-		return `${artwork}
-			<mask id="glass-mask-${index}">
-				<use href="#${id}" />
-			</mask>
-			<rect width="1500" height="1500" fill="url(#glass-sheen)" mask="url(#glass-mask-${index})" opacity="0.42" />
-			<rect width="1500" height="1500" fill="url(#glass-edge)" mask="url(#glass-mask-${index})" opacity="0.2" />
-		`
-	}),
-)
-
-const artwork = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1500 1500">
-	<defs>
-		<linearGradient id="glass-sheen" x1="0" y1="0" x2="0.85" y2="1">
-			<stop offset="0" stop-color="#fff" stop-opacity="0.78" />
-			<stop offset="0.28" stop-color="#fff" stop-opacity="0.2" />
-			<stop offset="0.58" stop-color="#fff" stop-opacity="0.015" />
-			<stop offset="1" stop-color="#fff" stop-opacity="0.22" />
-		</linearGradient>
-		<linearGradient id="glass-edge" x1="0" y1="0" x2="1" y2="1">
-			<stop offset="0" stop-color="#fff" stop-opacity="0.72" />
-			<stop offset="0.18" stop-color="#fff" stop-opacity="0.06" />
-			<stop offset="0.78" stop-color="#fff" stop-opacity="0" />
-			<stop offset="1" stop-color="#fff" stop-opacity="0.48" />
-		</linearGradient>
-	</defs>
-	${renderedLayers.join('')}
-</svg>`
 await mkdir(webOutput, { recursive: true })
-await writeFile(resolve(webOutput, 'adi-music.svg'), artwork)
+await mkdir(output, { recursive: true })
+
 const sizes = [16, 32, 48, 64, 128, 180, 192, 256, 512, 1024]
 const pngs = new Map()
 
-await mkdir(output, { recursive: true })
 for (const size of sizes) {
 	const png = new Resvg(artwork, {
 		fitTo: { mode: 'width', value: size },
 	}).render().asPng()
 	pngs.set(size, png)
+
 	if ([32, 128, 256, 512, 1024].includes(size)) {
 		await writeFile(resolve(output, `icon-${size}.png`), png)
 	}
 }
+
+await writeFile(resolve(webOutput, 'adi-music.svg'), artwork)
 await writeFile(resolve(webOutput, 'adi-music-180.png'), pngs.get(180))
 await writeFile(resolve(webOutput, 'adi-music-192.png'), pngs.get(192))
 await writeFile(resolve(webOutput, 'adi-music-512.png'), pngs.get(512))
@@ -105,7 +65,7 @@ icoHeader.writeUInt16LE(1, 2)
 icoHeader.writeUInt16LE(icoSizes.length, 4)
 let offset = icoHeader.length
 const icoFrames = []
-icoSizes.forEach((size, index) => {
+for (const [index, size] of icoSizes.entries()) {
 	const png = pngs.get(size)
 	const entry = 6 + index * 16
 	icoHeader.writeUInt8(size === 256 ? 0 : size, entry)
@@ -118,6 +78,7 @@ icoSizes.forEach((size, index) => {
 	icoHeader.writeUInt32LE(offset, entry + 12)
 	offset += png.length
 	icoFrames.push(png)
-})
+}
 await writeFile(resolve(output, 'icon.ico'), Buffer.concat([icoHeader, ...icoFrames]))
-console.log('Generated Adi Music icons from ios icons/music.icon.')
+
+console.log('Generated Adi Music icons from the rendered Default/icon-1024.png export.')
