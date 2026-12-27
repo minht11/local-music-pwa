@@ -56,10 +56,10 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 		this.#frame.referrerPolicy = 'strict-origin-when-cross-origin'
 		Object.assign(this.#frame.style, {
 			position: 'fixed',
-			width: '200px',
-			height: '200px',
+			width: '1px',
+			height: '1px',
 			left: '-2px',
-			bottom: '0',
+			top: '-2px',
 			opacity: '0',
 			pointerEvents: 'none',
 			border: '0',
@@ -105,7 +105,7 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 			if (!this.#disposed && this.#frame.contentWindow) {
 				this.#frame.contentWindow.postMessage({ type: 'time' }, '*')
 			}
-		}, 400)
+		}, 1000)
 		this.#readyTimeout = window.setTimeout(() => {
 			this.#rejectReady(new Error('YouTube player timed out. Check your network or content blocker.'))
 			this.onError?.()
