@@ -53,20 +53,28 @@
 	function lyricsSourceLabel(data: LyricsResponse | null): string | null {
 		const isStorageLabel = (value: string) =>
 			['local', 'cache', 'cached', 'unknown'].includes(value.trim().toLowerCase())
+		const displayName = (value: string) => {
+			const normalized = value.trim().toLowerCase()
+			if (normalized === 'adi-lyrics') return 'Adi Lyrics'
+			if (normalized === 'lrcmux') return 'LRCMUX'
+			if (normalized === 'lrc-red') return 'LRC Red'
+			if (normalized === 'lrclib') return 'LRCLIB'
+			if (normalized === 'youtube-music') return 'YouTube Music'
+			return value.trim()
+		}
 
-		// Show the origin/provider, never the storage location ("Local" or "Cache").
+		// A storage/cache label is not a lyric source. Prefer the actual provider,
+		// including Adi Lyrics community submissions, when the API supplies it.
 		const provider = data?.lyrics?.provider?.trim()
-		if (provider && !isStorageLabel(provider)) return provider
+		if (provider && !isStorageLabel(provider)) return displayName(provider)
 
 		const source = data?.sources?.find(value => value.trim() && !isStorageLabel(value))
-		if (source) return source.trim()
+		if (source) return displayName(source)
 
-		// API responses may include provider status metadata even when the
-		// primary provider field only says the result was stored locally.
 		const successfulProvider = data?.providerStatuses?.find(status =>
 			status.ok && status.provider.trim() && !isStorageLabel(status.provider)
 		)
-		return successfulProvider?.provider.trim() || null
+		return successfulProvider ? displayName(successfulProvider.provider) : null
 	}
 
 	function escapeXml(value: string) {
