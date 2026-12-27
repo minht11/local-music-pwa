@@ -32,10 +32,10 @@
 			<div class="flex min-w-0 items-center">
 				<Button
 					as="a"
-					href={resolve('/player')}
+					href={resolve('/(app)/player')}
 					onclick={(event) => {
 						event.preventDefault()
-						void goto(resolve('/player'))
+						void goto(resolve('/(app)/player'))
 					}}
 					kind="blank"
 					disabled={!track}
