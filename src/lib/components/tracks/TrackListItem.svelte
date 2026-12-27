@@ -62,7 +62,9 @@
 	const rowIndex = $derived(rowIndexProp)
 
 	const query = createTrackQuery(() => trackId)
-	const { value: track, loading } = $derived(query)
+	const externalTrack = $derived(player.getExternalTrack(trackId))
+	const track = $derived(externalTrack ?? query.value)
+	const loading = $derived(!externalTrack && query.loading)
 
 	const artworkSrc = createManagedArtwork(() => getTrackManagedArtworkSource(track, 'small'))
 
