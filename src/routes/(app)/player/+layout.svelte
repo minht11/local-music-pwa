@@ -36,7 +36,7 @@ import { fade } from 'svelte/transition'
 	const activeTrack = $derived(player.activeTrack)
 
 	$effect(() => {
-		if (player.queue.current === null) {
+		if (!player.activeTrack) {
 			void goto(resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' }), { replaceState: true })
 		}
 	})
