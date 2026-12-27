@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation'
 	import { resolve } from '$app/paths'
 	import { formatArtists, getItemLanguage } from '#lib/helpers/utils/text.ts'
 	import Button from './Button.svelte'
@@ -32,6 +33,10 @@
 				<Button
 					as="a"
 					href={resolve('/player')}
+					onclick={(event) => {
+						event.preventDefault()
+						void goto(resolve('/player'))
+					}}
 					kind="blank"
 					disabled={!track}
 					tooltip={m.playerOpenFullPlayer()}
