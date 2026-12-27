@@ -61,8 +61,10 @@
 	// rowIndexProp rerenders a lot even when it doesn't change
 	const rowIndex = $derived(rowIndexProp)
 
-	const query = createTrackQuery(() => trackId)
 	const externalTrack = $derived(player.getExternalTrack(trackId))
+	// Queue-only Discovery tracks use negative transient IDs and intentionally
+	// have no IndexedDB record. Missing library rows must not become query errors.
+	const query = createTrackQuery(() => trackId, { allowEmpty: true })
 	const track = $derived(externalTrack ?? query.value)
 	const loading = $derived(!externalTrack && query.loading)
 
@@ -146,8 +148,6 @@
 			<div class="mb-2 h-2 rounded-xs bg-onSurface/10"></div>
 			<div class="h-1 w-1/8 rounded-xs bg-onSurface/10"></div>
 		</div>
-	{:else if query.error}
-		<div class="text-error">Error loading track with id {trackId}</div>
 	{:else if track}
 		<div
 			role="gridcell"
@@ -243,6 +243,8 @@
 				</div>
 			</div>
 		</div>
+	{:else if query.error}
+		<div class="text-error">Error loading track with id {trackId}</div>
 	{/if}
 </ListItem>
 
