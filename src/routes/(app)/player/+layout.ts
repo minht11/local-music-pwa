@@ -16,9 +16,14 @@ const createPlayHistoryQuery = () =>
 		key: [],
 		fetcher: async () => {
 			const db = await getDatabase()
-			const entries = await db.getAllFromIndex('playHistory', 'playedAt')
-
-			return entries.reverse()
+			try {
+				return (await db.getAllFromIndex('playHistory', 'playedAt')).reverse()
+			} catch {
+				// Older local databases may not have the expected index after an
+				// interrupted migration. Reading the store directly keeps the player
+				// route usable while preserving the same newest-first ordering.
+				return (await db.getAll('playHistory')).sort((a, b) => b.playedAt - a.playedAt)
+			}
 		},
 		onDatabaseChange: (changes, actions) => {
 			for (const change of changes) {
@@ -43,13 +48,10 @@ export const load: LayoutLoad = async (): Promise<LoadResult> => {
 				return { view: 'disabled' }
 			}
 
-			// Use default transition
 			return null
 		}
 
 		if (layoutMode === 'both' && isSafari()) {
-			// Safari view transition has performance issue with long scroll containers
-			// fallback to standard transition
 			return null
 		}
 
