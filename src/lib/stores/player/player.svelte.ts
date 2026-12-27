@@ -728,7 +728,7 @@ export class PlayerStore {
 		try {
 			const results = await Promise.allSettled(queries.map(query => searchInnerTube(query)))
 			if (generation !== this.#radioGeneration) return
-			const candidates = new Map<string, (typeof results)[number] extends PromiseFulfilledResult<infer T> ? T[number] : never>()
+			const candidates = new Map<string, Awaited<ReturnType<typeof searchInnerTube>>[number]>()
 			for (const result of results) {
 				if (result.status !== 'fulfilled') continue
 				for (const candidate of result.value) {
