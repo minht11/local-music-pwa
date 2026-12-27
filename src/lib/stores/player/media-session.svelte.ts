@@ -1,3 +1,4 @@
+import { isDesktopApp } from '#lib/discovery/innertube.ts'
 import { formatArtists, formatNameOrUnknown } from '#lib/helpers/utils/text.ts'
 import type { Track } from '#lib/library/types.ts'
 import {
@@ -68,7 +69,9 @@ export class MediaSessionController {
 			})
 			.catch(() => {})
 
-		const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined
+		// Desktop publishes through the native OS bridge. Registering the WebView
+		// Media Session as well creates a second Now Playing entry on macOS.
+		const ms = !isDesktopApp() && typeof navigator !== 'undefined' ? navigator.mediaSession : undefined
 		if (ms) {
 			const setAction = ms.setActionHandler.bind(ms)
 
@@ -208,7 +211,7 @@ export class MediaSessionController {
 	}
 
 	updatePosition(currentTime: number): void {
-		if (typeof navigator === 'undefined' || !navigator.mediaSession) return
+		if (isDesktopApp() || typeof navigator === 'undefined' || !navigator.mediaSession) return
 
 		const { duration } = this.#player
 		if (duration <= 0) return

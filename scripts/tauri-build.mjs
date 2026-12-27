@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -99,24 +99,34 @@ if (process.platform === 'darwin') {
 	if (!existsSync(appPath)) throw new Error(`Expected macOS app bundle was not created: ${appPath}`)
 	mkdirSync(dmgDirectory, { recursive: true })
 
-	let created = false
-	for (let attempt = 1; attempt <= 3; attempt += 1) {
-		try {
-			if (existsSync(temporaryDmg)) unlinkSync(temporaryDmg)
-			run('hdiutil', [
-				'create', '-quiet', '-volname', 'Adi Music',
-				'-srcfolder', appPath, '-ov', '-format', 'UDZO', temporaryDmg,
-			])
-			renameSync(temporaryDmg, dmgPath)
-			created = true
-			break
-		} catch (error) {
-			if (existsSync(temporaryDmg)) unlinkSync(temporaryDmg)
-			if (attempt === 3) throw error
-			console.warn(`DMG creation attempt ${attempt} failed; retrying after a short delay.`)
-			await new Promise(resolveDelay => setTimeout(resolveDelay, attempt * 2000))
+	// This custom DMG path bypasses Tauri's DMG bundler, so it must create the
+	// conventional Applications shortcut itself. Stage the app and /Applications.
+	const dmgSource = mkdtempSync(resolve(tmpdir(), 'adi-music-dmg-'))
+	try {
+		cpSync(appPath, resolve(dmgSource, 'Adi Music.app'), { recursive: true })
+		symlinkSync('/Applications', resolve(dmgSource, 'Applications'), 'dir')
+
+		let created = false
+		for (let attempt = 1; attempt <= 3; attempt += 1) {
+			try {
+				if (existsSync(temporaryDmg)) unlinkSync(temporaryDmg)
+				run('hdiutil', [
+					'create', '-quiet', '-volname', 'Adi Music',
+					'-srcfolder', dmgSource, '-ov', '-format', 'UDZO', temporaryDmg,
+				])
+				renameSync(temporaryDmg, dmgPath)
+				created = true
+				break
+			} catch (error) {
+				if (existsSync(temporaryDmg)) unlinkSync(temporaryDmg)
+				if (attempt === 3) throw error
+				console.warn(`DMG creation attempt ${attempt} failed; retrying after a short delay.`)
+				await new Promise(resolveDelay => setTimeout(resolveDelay, attempt * 2000))
+			}
 		}
+		if (!created) throw new Error('Unable to create the macOS DMG after three attempts.')
+		console.log(`Created macOS installer with Applications shortcut: ${dmgPath}`)
+	} finally {
+		rmSync(dmgSource, { recursive: true, force: true })
 	}
-	if (!created) throw new Error('Unable to create the macOS DMG after three attempts.')
-	console.log(`Created macOS installer: ${dmgPath}`)
 }

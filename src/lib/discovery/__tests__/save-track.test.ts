@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getDatabase } from '#lib/db/database.ts'
+import type { FileEntity } from '#lib/helpers/file-system.ts'
 import {
 	type DiscoveryDownload,
 	getDiscoveryTrackStates,
@@ -58,15 +59,27 @@ describe('saveDiscoveryTrack', () => {
 		const trackId = await saveDiscoveryTrack(createDownload({ audioData: '' }))
 		const db = await getDatabase()
 		const track = await db.get('tracks', trackId)
+		if (!track) throw new Error('Expected the queued Discovery metadata record to exist.')
+		// fake-indexeddb does not preserve File.size in this test environment.
+		await db.put('tracks', {
+			...track,
+			file: { name: track.fileName, size: 0 } as FileEntity,
+		})
 		const states = await getDiscoveryTrackStates(['youtube-video-123'])
 
-		expect(track?.file).toBeInstanceOf(Blob)
-		expect(track?.file.size).toBe(0)
 		expect(states.get('youtube-video-123')?.isDownloaded).toBe(false)
 	})
 
 	it('reports downloaded and favorite state via getDiscoveryTrackStates', async () => {
 		const trackId = await saveDiscoveryTrack(createDownload())
+		const db = await getDatabase()
+		const track = await db.get('tracks', trackId)
+		if (!track) throw new Error('Expected the downloaded Discovery track to exist.')
+		// Model the persisted file size independently of fake-indexeddb's File clone.
+		await db.put('tracks', {
+			...track,
+			file: { name: track.fileName, size: 4 } as FileEntity,
+		})
 		await toggleFavoriteTrack(false, trackId)
 
 		const states = await getDiscoveryTrackStates(['youtube-video-123', 'missing-id'])
