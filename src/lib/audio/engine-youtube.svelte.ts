@@ -56,10 +56,12 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 		this.#frame.referrerPolicy = 'strict-origin-when-cross-origin'
 		Object.assign(this.#frame.style, {
 			position: 'fixed',
-			width: '1px',
-			height: '1px',
+			width: '200px',
+			height: '200px',
 			left: '-2px',
 			top: '-2px',
+			transform: 'scale(0.01)',
+			transformOrigin: 'top left',
 			opacity: '0',
 			pointerEvents: 'none',
 			border: '0',
