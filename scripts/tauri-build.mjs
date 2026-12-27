@@ -18,13 +18,13 @@ function run(command, commandArgs, options = {}) {
 }
 
 function supportsIconComposer() {
-	const result = spawnSync('xcrun', ['actool', '--version'], {
+	const result = spawnSync('xcodebuild', ['-version'], {
 		encoding: 'utf8',
 		stdio: ['ignore', 'pipe', 'pipe'],
 	})
 	if (result.status !== 0) return false
-	const version = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
-	const match = version.match(/<key>short-bundle-version<\/key>\s*<string>(\d+)/)
+	const version = `${result.stdout ?? ''}\\n${result.stderr ?? ''}`
+	const match = version.match(/\\bXcode\\s+(\\d+)/)
 	return Boolean(match && Number(match[1]) >= 26)
 }
 
