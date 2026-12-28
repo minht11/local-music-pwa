@@ -20,6 +20,8 @@
 </script>
 
 <script lang="ts">
+	import { isDesktopApp } from '#lib/discovery/innertube.ts'
+
 	const { data, children } = $props()
 
 	initPageQueries(() => data)
@@ -30,6 +32,7 @@
 	const itemsIds = $derived(data.itemsIdsQuery.value)
 	const slug = $derived(data.slug)
 	const isHandHeldDevice = isMobile()
+	const canImportYouTubePlaylist = isDesktopApp()
 
 	// Only read on the tracks slug, where `itemsIds` are track ids.
 	const allTracksRows = trackIdRows(() => itemsIds)
@@ -61,7 +64,18 @@
 				<Search name={data.pluralTitle()} sortOptions={data.sortOptions} store={data.store} />
 
 				{#if slug === 'playlists'}
-					<div class="mb-4 flex items-center justify-end">
+					<div class="mb-4 flex flex-wrap items-center justify-end gap-2">
+						{#if canImportYouTubePlaylist}
+							<Button
+								kind="toned"
+								onclick={() => {
+									dialogs.openDialog('importYouTubePlaylist')
+								}}
+							>
+								<Icon type="playlist" />
+								Import from YouTube Music
+							</Button>
+						{/if}
 						<Button
 							kind="outlined"
 							onclick={() => {
@@ -69,7 +83,6 @@
 							}}
 						>
 							<Icon type="plus" />
-
 							{m.libraryNewPlaylist()}
 						</Button>
 					</div>

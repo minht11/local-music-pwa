@@ -4,6 +4,7 @@ import EqualizerDialog from '#lib/components/global-dialogs/EqualizerDialog.svel
 import AddToPlaylistDialog from '#lib/components/global-dialogs/playlists/AddToPlaylistDialog.svelte'
 import EditPlaylistDialog from '#lib/components/global-dialogs/playlists/EditPlaylistDialog.svelte'
 import NewPlaylistDialog from '#lib/components/global-dialogs/playlists/NewPlaylistDialog.svelte'
+import ImportYouTubePlaylistDialog from '#lib/components/global-dialogs/playlists/ImportYouTubePlaylistDialog.svelte'
 import RemoveFromLibraryDialog from '#lib/components/global-dialogs/RemoveFromLibraryDialog.svelte'
 
 // biome-ignore lint/suspicious/noExplicitAny: needed for inference
@@ -14,6 +15,7 @@ export const APP_DIALOGS_COMPONENTS_MAP = {
 	removeFromLibrary: RemoveFromLibraryDialog,
 	addToPlaylist: AddToPlaylistDialog,
 	newPlaylist: NewPlaylistDialog,
+	importYouTubePlaylist: ImportYouTubePlaylistDialog,
 	editPlaylist: EditPlaylistDialog,
 } satisfies Record<string, ComponentWithOpenProp>
 

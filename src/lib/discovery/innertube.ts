@@ -27,6 +27,14 @@ export interface InnerTubeSong {
 	isExplicit: boolean
 }
 
+export interface InnerTubePlaylist {
+	playlistId: string
+	title: string
+	description: string
+	thumbnail: string
+	tracks: InnerTubeSong[]
+}
+
 export interface InnerTubePlayer {
 	videoId: string
 	title: string
@@ -108,6 +116,9 @@ export const isDesktopApp = (): boolean =>
 
 export const searchInnerTube = (query: string) =>
 	invoke<InnerTubeSong[]>('innertube_search', { query })
+
+export const getInnerTubePlaylist = (playlistId: string) =>
+	invoke<InnerTubePlaylist>('innertube_playlist', { playlistId })
 
 export const getInnerTubePlayer = (videoId: string) =>
 	invoke<InnerTubePlayer>('innertube_player', { videoId })

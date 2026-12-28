@@ -44,6 +44,11 @@ async fn innertube_search(query: String) -> Result<Vec<innertube::MusicItem>, St
 }
 
 #[tauri::command]
+async fn innertube_playlist(playlist_id: String) -> Result<innertube::PlaylistInfo, String> {
+    innertube::playlist(&playlist_id).await
+}
+
+#[tauri::command]
 async fn innertube_player(video_id: String) -> Result<innertube::PlayerInfo, String> {
     innertube::player(&video_id).await
 }
@@ -225,6 +230,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             youtube_embed_url,
             innertube_search,
+            innertube_playlist,
             innertube_player,
             innertube_browse,
             innertube_next,
