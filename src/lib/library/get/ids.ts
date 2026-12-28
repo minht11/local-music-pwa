@@ -17,7 +17,20 @@ export interface GetLibraryItemIdsOptions<Store extends LibraryStoreName> {
 	signal?: AbortSignal
 }
 
-type GetLibraryItemIdsIndex<Store extends LibraryStoreName> = IDBPIndex<
+const isMetadataOnlyDiscoveryTrack = (track: AppDB['tracks']['value']): boolean =>
+	track.uuid.startsWith('discovery:') &&
+	!(track.file instanceof Blob && track.file.size > 0)
+
+const filterVisibleTrackIds = async (trackIds: number[]): Promise<number[]> => {
+	const db = await getDatabase()
+	const tracks = await Promise.all(trackIds.map((id) => db.get('tracks', id)))
+	return trackIds.filter((_, index) => {
+		const track = tracks[index]
+		return Boolean(track && !isMetadataOnlyDiscoveryTrack(track))
+	})
+}
+
+type GetLibraryItemIdsIndex<Store extends LibraryStoreName> = IDBIndex<
 	AppDB,
 	[Store],
 	Store,
@@ -67,12 +80,32 @@ export const getLibraryItemIds = async <Store extends LibraryStoreName>(
 			if (seenTrackIds.has(trackId)) continue
 			seenTrackIds.add(trackId)
 			const track = cursor.value as AppDB['tracks']['value']
-			const metadataOnlyDiscovery =
-				track.uuid.startsWith('discovery:') &&
-				!(track.file instanceof Blob && track.file.size > 0)
-			if (metadataOnlyDiscovery) continue
+			if (isMetadataOnlyDiscoveryTrack(track)) continue
 			if (searchTerm && searchFn && !searchFn(cursor.value, searchTerm)) continue
 			data.push(trackId)
+		}
+	} else if (store === 'albums' || store === 'artists') {
+		// Hide legacy artist/album rows that were created by older metadata-only
+		// imports. They become visible automatically when an offline track exists.
+		const visibleNames = new Set<string>()
+		const tracksTransaction = db.transaction('tracks', 'readonly')
+		for await (const cursor of tracksTransaction.store) {
+			const track = cursor.value
+			if (isMetadataOnlyDiscoveryTrack(track)) continue
+			if (store === 'albums') {
+				visibleNames.add(track.album)
+			} else {
+				for (const artist of track.artists) visibleNames.add(artist)
+			}
+		}
+
+		data = []
+		for await (const cursor of storeIndex.iterate()) {
+			if (options.signal?.aborted) break
+			const entity = cursor.value as AppDB['albums']['value'] | AppDB['artists']['value']
+			if (!visibleNames.has(entity.name)) continue
+			if (searchTerm && searchFn && !searchFn(cursor.value, searchTerm)) continue
+			data.push(cursor.primaryKey)
 		}
 	} else if (searchTerm && searchFn) {
 		data = await getLibraryItemIdsWithSearchSlow(
@@ -101,7 +134,7 @@ export const dbGetAlbumTracksIdsByName = async (albumName: string): Promise<numb
 		keyRangePrefix<'tracks', 'byAlbumSorted'>([albumName]),
 	)
 
-	return tracksIds
+	return filterVisibleTrackIds(tracksIds)
 }
 
 export const dbGetArtistTracksIdsByName = async (artistName: string): Promise<number[]> => {
@@ -112,5 +145,5 @@ export const dbGetArtistTracksIdsByName = async (artistName: string): Promise<nu
 		keyRangeOnly<'tracks', 'artists'>(artistName),
 	)
 
-	return tracksIds
+	return filterVisibleTrackIds(tracksIds)
 }
