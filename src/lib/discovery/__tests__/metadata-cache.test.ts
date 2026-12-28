@@ -58,8 +58,19 @@ describe('discovery metadata-cache', () => {
 		expect(merged.title).toBe('Sunflower')
 		expect(merged.artist).toBe('Post Malone & Swae Lee')
 		expect(merged.album).toBe('Hollywood’s Bleeding')
-		expect(merged.artwork).toBe('https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg')
+		expect(merged.artwork).toBe('https://lh3.googleusercontent.com/fallback=w544-h544-l90-rj')
 		expect(merged.duration).toBe(158_000)
+	})
+
+	it('keeps YouTube Music artwork when iTunes supplies fallback metadata', () => {
+		const youtubeSong = makeSong({
+			artwork: 'https://lh3.googleusercontent.com/ytmusic-cover=w544-h544-l90-rj',
+		})
+		const merged = mergeSongMetadata(youtubeSong, {
+			artwork: 'https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg',
+		})
+
+		expect(merged.artwork).toBe(youtubeSong.artwork)
 	})
 
 	it('detects incomplete metadata and caches resolved search results', () => {
