@@ -18,7 +18,7 @@
 	session.setActionHandler = () => {}
 
 	const fromPlayerPage = (event) =>
-		event.source === window.parent && /^http:\/\/(localhost|127\.0\.0\.1):\\d+$/.test(event.origin)
+		event.source === window.parent && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(event.origin)
 
 	window.addEventListener('message', (event) => {
 		const data = event.data && event.data.adiMetadata
