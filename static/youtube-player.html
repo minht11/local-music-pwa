@@ -96,11 +96,19 @@
 				}
 
 				window.addEventListener('message', (event) => {
+					const youtube = player?.getIframe?.()?.contentWindow
+					if (youtube && event.source === youtube && event.data?.adiMediaAction) {
+						send({ type: 'media-action', action: event.data.adiMediaAction })
+						return
+					}
 					if (event.source !== window.parent || !player || !ready) {
 						return
 					}
 					const message = event.data || {}
 					try {
+						if (message.type === 'metadata') {
+							youtube?.postMessage({ adiMetadata: message.metadata }, '*')
+						}
 						if (message.type === 'play') {
 							player.playVideo()
 						}
