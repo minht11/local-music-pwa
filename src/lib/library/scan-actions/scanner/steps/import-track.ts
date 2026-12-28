@@ -135,10 +135,21 @@ export const dbImportTrack = async (
 		id: trackId,
 	}
 
-	const [albumChange, artistsChanges] = await Promise.all([
-		dbImportAlbum(tx, track),
-		dbImportArtists(tx, track.artists),
-	])
+	let albumChange: DatabaseChangeDetails | undefined
+	let artistsChanges: (DatabaseChangeDetails | undefined)[] = []
+
+	// Metadata-only Discovery entries belong to their playlist, not the Library.
+	// Create artist and album entities only when the track has real offline audio.
+	const isMetadataOnlyDiscoveryTrack =
+		metadata.uuid.startsWith('discovery:') &&
+		!(metadata.file instanceof Blob && metadata.file.size > 0)
+
+	if (!isMetadataOnlyDiscoveryTrack) {
+		;[albumChange, artistsChanges] = await Promise.all([
+			dbImportAlbum(tx, track),
+			dbImportArtists(tx, track.artists),
+		])
+	}
 
 	// Index counts now reflect the new track + album references, so an old image
 	// that nothing else points at is safely orphaned.
