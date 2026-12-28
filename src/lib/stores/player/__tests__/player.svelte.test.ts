@@ -899,3 +899,33 @@ describe('PlayerStore', () => {
 		})
 	})
 })
+
+
+describe('PlayerStore Discovery queue', () => {
+	const song = (videoId: string) => ({
+		videoId,
+		name: videoId,
+		artist: 'Artist',
+		album: 'Album',
+		artwork: '',
+		duration: 100,
+		genre: 'Music',
+	})
+
+	it('keeps queued track data when another song is played', async () => {
+		await player.queueYouTubeTrack(song('queued'))
+		const queuedId = player.queue.itemAt('manual', 0)?.trackId ?? 0
+
+		player.playYouTubeTrack(song('other'))
+
+		expect(player.getExternalTrack(queuedId)?.name).toBe('queued')
+	})
+
+	it('replaces old radio rows but keeps user-queued rows', async () => {
+		await player.queueYouTubeTrack(song('mine'))
+		player.playYouTubeTrack(song('first'))
+		player.playYouTubeTrack(song('second'))
+
+		expect(player.queue.count('manual')).toBe(1)
+	})
+})
