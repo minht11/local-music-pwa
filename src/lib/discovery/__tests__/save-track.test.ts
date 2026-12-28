@@ -123,6 +123,10 @@ describe('saveDiscoveryTrack', () => {
 		})
 		await toggleFavoriteTrack(false, trackId)
 
+		expect(await getLibraryItemIds('tracks', { sort: 'name' })).toContain(trackId)
+		expect(await getLibraryItemIds('albums', { sort: 'name' })).toHaveLength(1)
+		expect(await getLibraryItemIds('artists', { sort: 'name' })).toHaveLength(1)
+
 		const states = await getDiscoveryTrackStates(['youtube-video-123', 'missing-id'])
 		const state = states.get('youtube-video-123')
 		expect(state).toBeDefined()
