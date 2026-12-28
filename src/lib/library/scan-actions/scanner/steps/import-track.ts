@@ -145,10 +145,12 @@ export const dbImportTrack = async (
 		!(metadata.file instanceof Blob && metadata.file.size > 0)
 
 	if (!isMetadataOnlyDiscoveryTrack) {
-		;[albumChange, artistsChanges] = await Promise.all([
+		const [nextAlbumChange, nextArtistsChanges] = await Promise.all([
 			dbImportAlbum(tx, track),
 			dbImportArtists(tx, track.artists),
 		])
+		albumChange = nextAlbumChange
+		artistsChanges = nextArtistsChanges
 	}
 
 	// Index counts now reflect the new track + album references, so an old image
