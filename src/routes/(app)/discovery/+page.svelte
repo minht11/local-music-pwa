@@ -740,7 +740,7 @@
 
 			{#if activeTab === 'discover'}
 				<IconButton
-					icon="refresh"
+					icon="restore"
 					tooltip="Refresh Discovery"
 					disabled={!isOnline || loading || loadingTrending}
 					onclick={() => {
