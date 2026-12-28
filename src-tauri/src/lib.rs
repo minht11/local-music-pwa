@@ -249,6 +249,13 @@ pub fn run() {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            // Build the configured window here so the macOS initialization script
+            // also runs inside the cross-origin YouTube player frame.
+            let window_config = app.config().app.windows[0].clone();
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+            #[cfg(target_os = "macos")]
+            let window = window.initialization_script_for_all_frames(include_str!("youtube_media.js"));
+            window.build()?;
             app.manage(native_media::NativeMediaSession::new(&handle));
             tauri::async_runtime::spawn(async move {
                 use tauri_plugin_updater::UpdaterExt;

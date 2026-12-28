@@ -1,4 +1,5 @@
 import type { AudioEngineImpl } from './engine.ts'
+import { getYouTubeMetadata, onYouTubeMetadata } from './youtube-now-playing.ts'
 
 type YouTubePlayerState = -1 | 0 | 1 | 2 | 3 | 5
 
@@ -11,7 +12,8 @@ type TauriWindow = Window & {
 }
 
 type PlayerMessage = {
-	type: 'ready' | 'state' | 'time' | 'error'
+	type: 'ready' | 'state' | 'time' | 'error' | 'media-action'
+	action?: unknown
 	state?: YouTubePlayerState
 	time?: number
 	duration?: number
@@ -34,6 +36,7 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 	#buffering = $state(true)
 	#ended = false
 	#disposed = false
+	#removeMetadataListener: () => void
 	#ready: Promise<void>
 	#resolveReady!: () => void
 	#rejectReady!: (error: Error) => void
@@ -74,7 +77,10 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 			if (event.source !== this.#frame.contentWindow || this.#disposed) return
 			const message = event.data
 			if (!message || typeof message !== 'object') return
-			if (message.type === 'ready') {
+			if (message.type === 'media-action') {
+				window.dispatchEvent(new CustomEvent('adi-media-action', { detail: message.action }))
+			} else if (message.type === 'ready') {
+				this.#sendMetadata()
 				window.clearTimeout(this.#readyTimeout)
 				this.#buffering = false
 				if (message.duration && Number.isFinite(message.duration)) this.#duration = message.duration
@@ -88,6 +94,7 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 					this.#ended = true
 					this.onEnded?.()
 				} else if (message.state === 1) {
+					this.#sendMetadata()
 					this.#ended = false
 				}
 			} else if (message.type === 'error') {
@@ -99,6 +106,7 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 			}
 		}
 		window.addEventListener('message', this.#messageHandler)
+		this.#removeMetadataListener = onYouTubeMetadata(() => this.#sendMetadata())
 		signal.addEventListener('abort', () => {
 			this.#rejectReady(new DOMException('Playback was cancelled.', 'AbortError'))
 			this.#dispose()
@@ -148,6 +156,11 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 	setPlaybackRate(rate: number): void { this.#send('rate', { rate }) }
 	setVolume(volume: number): void { this.#send('volume', { volume: Math.max(0, Math.min(100, volume)) }) }
 
+	#sendMetadata(): void {
+		const metadata = getYouTubeMetadata()
+		if (metadata) this.#frame.contentWindow?.postMessage({ type: 'metadata', metadata }, '*')
+	}
+
 	#send(type: string, payload: Record<string, number> = {}): void {
 		this.#frame.contentWindow?.postMessage({ type, ...payload }, '*')
 	}
@@ -157,6 +170,7 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 	#dispose(): void {
 		if (this.#disposed) return
 		this.#disposed = true
+		this.#removeMetadataListener()
 		window.clearInterval(this.#timer)
 		window.clearTimeout(this.#readyTimeout)
 		window.removeEventListener('message', this.#messageHandler)
