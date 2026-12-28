@@ -6,26 +6,22 @@ export const createTracksCountPageQuery = (): Promise<PageQueryResult<number>> =
 		key: [],
 		fetcher: async () => {
 			const db = await getDatabase()
+			const tx = db.transaction('tracks', 'readonly')
+			let count = 0
 
-			return db.count('tracks')
-		},
-		onDatabaseChange: (changes, { mutate }) => {
-			let countDiff = 0
-
-			for (const change of changes) {
-				if (change.storeName === 'tracks') {
-					const { operation } = change
-
-					if (operation === 'add') {
-						countDiff += 1
-					} else if (operation === 'delete') {
-						countDiff -= 1
-					}
-				}
+			for await (const cursor of tx.store) {
+				const track = cursor.value
+				const metadataOnlyDiscovery =
+					track.uuid.startsWith('discovery:') &&
+					!(track.file instanceof Blob && track.file.size > 0)
+				if (!metadataOnlyDiscovery) count += 1
 			}
 
-			if (countDiff !== 0) {
-				mutate((v = 0) => v + countDiff)
+			return count
+		},
+		onDatabaseChange: (changes, { refetch }) => {
+			if (changes.some((change) => change.storeName === 'tracks')) {
+				void refetch()
 			}
 		},
 	})
