@@ -55,7 +55,15 @@ describe('saveDiscoveryTrack', () => {
 		expect(album?.name).toBe('Updated album')
 	})
 
- 	it('keeps queued metadata-only Discovery tracks undownloaded', async () => {
+ 	it('does not create Library artist or album entities for metadata-only Discovery tracks', async () => {
+		await saveDiscoveryTrack(createDownload({ audioData: '' }))
+		const db = await getDatabase()
+
+		expect(await db.getFromIndex('albums', 'name', 'Original album')).toBeUndefined()
+		expect(await db.getFromIndex('artists', 'name', 'Original artist')).toBeUndefined()
+	})
+
+	it('keeps queued metadata-only Discovery tracks undownloaded', async () => {
 		const trackId = await saveDiscoveryTrack(createDownload({ audioData: '' }))
 		const db = await getDatabase()
 		const track = await db.get('tracks', trackId)
