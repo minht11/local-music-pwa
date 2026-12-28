@@ -55,7 +55,22 @@ export const getLibraryItemIds = async <Store extends LibraryStoreName>(
 	const { searchTerm, searchFn } = options
 
 	let data: number[]
-	if (searchTerm && searchFn) {
+	if (store === 'tracks') {
+		// Discovery playlist imports are metadata-only until explicitly downloaded.
+		// Keep those records available to playlist queries without exposing them in
+		// ordinary Library track lists.
+		data = []
+		for await (const cursor of storeIndex.iterate()) {
+			if (options.signal?.aborted) break
+			const track = cursor.value as AppDB['tracks']['value']
+			const metadataOnlyDiscovery =
+				track.uuid.startsWith('discovery:') &&
+				!(track.file instanceof Blob && track.file.size > 0)
+			if (metadataOnlyDiscovery) continue
+			if (searchTerm && searchFn && !searchFn(cursor.value, searchTerm)) continue
+			data.push(cursor.primaryKey)
+		}
+	} else if (searchTerm && searchFn) {
 		data = await getLibraryItemIdsWithSearchSlow(
 			storeIndex,
 			searchTerm,
