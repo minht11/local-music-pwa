@@ -403,8 +403,12 @@ fn itunes_result_matches(item: &MusicItem, result: &Value) -> bool {
 }
 
 fn apply_itunes_match(item: &mut MusicItem, result: &Value) {
-    if let Some(artwork) = result.get("artworkUrl100").and_then(Value::as_str) {
-        item.thumbnail = artwork.replace("100x100bb", "600x600bb");
+    // YouTube Music artwork is authoritative. iTunes may only supply a cover
+    // when the InnerTube result has no artwork or only the generic video thumb.
+    if item.thumbnail.is_empty() || item.thumbnail.contains("ytimg.com") {
+        if let Some(artwork) = result.get("artworkUrl100").and_then(Value::as_str) {
+            item.thumbnail = artwork.replace("100x100bb", "600x600bb");
+        }
     }
     item.itunes_track_id = result.get("trackId").and_then(Value::as_u64);
 
