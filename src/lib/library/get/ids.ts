@@ -60,15 +60,19 @@ export const getLibraryItemIds = async <Store extends LibraryStoreName>(
 		// Keep those records available to playlist queries without exposing them in
 		// ordinary Library track lists.
 		data = []
+		const seenTrackIds = new Set<number>()
 		for await (const cursor of storeIndex.iterate()) {
 			if (options.signal?.aborted) break
+			const trackId = cursor.primaryKey
+			if (seenTrackIds.has(trackId)) continue
+			seenTrackIds.add(trackId)
 			const track = cursor.value as AppDB['tracks']['value']
 			const metadataOnlyDiscovery =
 				track.uuid.startsWith('discovery:') &&
 				!(track.file instanceof Blob && track.file.size > 0)
 			if (metadataOnlyDiscovery) continue
 			if (searchTerm && searchFn && !searchFn(cursor.value, searchTerm)) continue
-			data.push(cursor.primaryKey)
+			data.push(trackId)
 		}
 	} else if (searchTerm && searchFn) {
 		data = await getLibraryItemIdsWithSearchSlow(
