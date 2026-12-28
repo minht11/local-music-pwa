@@ -1,55 +1,48 @@
 {
-  "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Adi Music",
-  "version": "0.1.0",
-  "identifier": "me.adidotzip.music",
-  "build": {
-    "beforeDevCommand": "pnpm dev",
-    "beforeBuildCommand": "pnpm build",
-    "devUrl": "http://localhost:5173",
-    "frontendDist": "../build"
-  },
-  "app": {
-    "withGlobalTauri": true,
-    "windows": [
-      {
-        "title": "Adi Music",
-        "create": false,
-        "width": 1200,
-        "height": 800,
-        "minWidth": 760,
-        "minHeight": 560
-      }
-    ],
-    "security": {
-      "csp": null
-    }
-  },
-  "bundle": {
-    "active": true,
-    "targets": [
-      "app",
-      "dmg",
-      "msi",
-      "nsis"
-    ],
-    "icon": [
-      "icons/icon.icns",
-      "icons/icon.ico",
-      "icons/icon-32.png",
-      "icons/icon-128.png",
-      "icons/icon-256.png",
-      "icons/icon-512.png",
-      "icons/icon-1024.png"
-    ],
-    "createUpdaterArtifacts": true
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY4QjZBNjRDODVBMDY5MjkKUldRcGFhQ0ZUS2EyK05PY09pZHVCZ3VEcHNmUyt0ODhoRzFHdVBlT3JzL01seW9McXRueVlXRE0K",
-      "endpoints": [
-        "https://github.com/adidotzip/music/releases/latest/download/latest.json"
-      ]
-    }
-  }
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "Adi Music",
+	"version": "0.1.0",
+	"identifier": "me.adidotzip.music",
+	"build": {
+		"beforeDevCommand": "pnpm dev",
+		"beforeBuildCommand": "pnpm build",
+		"devUrl": "http://localhost:5173",
+		"frontendDist": "../build"
+	},
+	"app": {
+		"withGlobalTauri": true,
+		"windows": [
+			{
+				"title": "Adi Music",
+				"create": false,
+				"width": 1200,
+				"height": 800,
+				"minWidth": 760,
+				"minHeight": 560
+			}
+		],
+		"security": {
+			"csp": null
+		}
+	},
+	"bundle": {
+		"active": true,
+		"targets": ["app", "dmg", "msi", "nsis"],
+		"icon": [
+			"icons/icon.icns",
+			"icons/icon.ico",
+			"icons/icon-32.png",
+			"icons/icon-128.png",
+			"icons/icon-256.png",
+			"icons/icon-512.png",
+			"icons/icon-1024.png"
+		],
+		"createUpdaterArtifacts": true
+	},
+	"plugins": {
+		"updater": {
+			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaW5nIHB1YmxpYyBrZXk6IEY4QjZBNjRDODVBMDY5MjkKUldRcGFhQ0ZUS2EyK05PY09pZHVCZ3VEcHNmUyt0ODhoRzFHdVBlT3JzL01seW9McXRueVlXRE0K",
+			"endpoints": ["https://github.com/adidotzip/music/releases/latest/download/latest.json"]
+		}
+	}
 }
