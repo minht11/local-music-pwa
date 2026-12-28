@@ -140,9 +140,14 @@ export const dbImportTrack = async (
 
 	// Metadata-only Discovery entries belong to their playlist, not the Library.
 	// Create artist and album entities only when the track has real offline audio.
+	const hasNonEmptyAudioFile =
+		typeof metadata.file === 'object' &&
+		metadata.file !== null &&
+		'size' in metadata.file &&
+		typeof metadata.file.size === 'number' &&
+		metadata.file.size > 0
 	const isMetadataOnlyDiscoveryTrack =
-		metadata.uuid.startsWith('discovery:') &&
-		!(metadata.file instanceof Blob && metadata.file.size > 0)
+		metadata.uuid.startsWith('discovery:') && !hasNonEmptyAudioFile
 
 	if (!isMetadataOnlyDiscoveryTrack) {
 		const [nextAlbumChange, nextArtistsChanges] = await Promise.all([
