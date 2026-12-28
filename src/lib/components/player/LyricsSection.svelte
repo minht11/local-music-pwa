@@ -98,7 +98,7 @@
 				.map(match => ({
 					time: (Number(match[1]) * 60 + Number(match[2])) * 1000 +
 						Number((match[3] || '0').padEnd(3, '0').slice(0, 3)),
-					text: match[4].trim()
+					text: (match[4] ?? '').trim()
 				})).filter(line => line.text)
 			if (lines.length) return `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${lines.map((line, index) =>
 				`<p begin="${timeToTtml(line.time)}" end="${timeToTtml(lines[index + 1]?.time ?? durationMs)}">${escapeXml(line.text)}</p>`
