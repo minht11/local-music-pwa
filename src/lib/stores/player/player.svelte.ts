@@ -83,11 +83,30 @@ export class PlayerStore {
 		}
 	}
 
+	/** Ids of upcoming rows that radio added, as opposed to the user. */
+	#radioQueuedIds = new Set<number>()
+
+	/** Drops the previous radio session's upcoming rows. User-queued rows stay. */
+	#removeRadioRows(): void {
+		const entryIds: number[] = []
+		for (let i = 0; i < this.#queue.count('manual'); i++) {
+			const item = this.#queue.itemAt('manual', i)
+			if (item && this.#radioQueuedIds.has(item.trackId)) entryIds.push(item.entryId)
+		}
+		this.#queue.removeEntries(entryIds)
+		this.#radioQueuedIds.clear()
+	}
+
 	#retainOnlyExternalTrack(id: number): void {
-		// External playback is always started as a fresh source. Old source IDs
-		// are no longer playable, so retaining their metadata only grows memory.
+		// Keep the new track and everything still waiting in the manual queue.
+		// Deleting a queued track's metadata leaves a row that cannot load.
+		const keep = new Set([id])
+		for (let i = 0; i < this.#queue.count('manual'); i++) {
+			const item = this.#queue.itemAt('manual', i)
+			if (item) keep.add(item.trackId)
+		}
 		for (const existingId of this.#externalTracks.keys()) {
-			if (existingId !== id) this.#externalTracks.delete(existingId)
+			if (!keep.has(existingId)) this.#externalTracks.delete(existingId)
 		}
 	}
 	#nextExternalTrackId = -1
@@ -594,6 +613,7 @@ export class PlayerStore {
 			this.#radioGeneration += 1
 			this.#radioSeenVideoIds.clear()
 			this.#radioEnabled = true
+			this.#removeRadioRows()
 		}
 		this.#rememberRadioVideoId(track.videoId)
 		const id = this.#registerExternalYouTubeTrack(track)
@@ -619,6 +639,7 @@ export class PlayerStore {
 		this.#radioGeneration += 1
 		this.#radioSeenVideoIds.clear()
 		this.#radioEnabled = true
+		this.#removeRadioRows()
 		for (const track of tracks) {
 			this.#rememberRadioVideoId(track.videoId)
 		}
@@ -662,6 +683,7 @@ export class PlayerStore {
 		this.#radioEnabled = false
 		this.#radioGeneration += 1
 		this.#radioSeenVideoIds.clear()
+		this.#removeRadioRows()
 		const id = this.#nextExternalTrackId--
 		const external = {
 			id,
@@ -750,6 +772,7 @@ export class PlayerStore {
 			}, false))
 			if (generation !== this.#radioGeneration || this.#queue.count('manual') > 2) return
 			for (const candidate of selected) this.#rememberRadioVideoId(candidate.videoId)
+			for (const id of ids) this.#radioQueuedIds.add(id)
 			this.#queue.enqueue(ids, 'last')
 		} catch {
 			// Keep the current stream playing if recommendations are unavailable.
