@@ -17,9 +17,15 @@ export interface GetLibraryItemIdsOptions<Store extends LibraryStoreName> {
 	signal?: AbortSignal
 }
 
+const hasNonEmptyAudioFile = (file: unknown): boolean =>
+	typeof file === 'object' &&
+	file !== null &&
+	'size' in file &&
+	typeof file.size === 'number' &&
+	file.size > 0
+
 const isMetadataOnlyDiscoveryTrack = (track: AppDB['tracks']['value']): boolean =>
-	track.uuid.startsWith('discovery:') &&
-	!(track.file instanceof Blob && track.file.size > 0)
+	track.uuid.startsWith('discovery:') && !hasNonEmptyAudioFile(track.file)
 
 const filterVisibleTrackIds = async (trackIds: number[]): Promise<number[]> => {
 	const db = await getDatabase()
@@ -63,6 +69,20 @@ export const getLibraryItemIds = async <Store extends LibraryStoreName>(
 	options: GetLibraryItemIdsOptions<Store>,
 ): Promise<number[]> => {
 	const db = await getDatabase()
+	const visibleNames = new Set<string>()
+	if (store === 'albums' || store === 'artists') {
+		// Finish this read before opening the entity index transaction below.
+		const tracksTransaction = db.transaction('tracks', 'readonly')
+		for await (const cursor of tracksTransaction.store) {
+			const track = cursor.value
+			if (isMetadataOnlyDiscoveryTrack(track)) continue
+			if (store === 'albums') {
+				visibleNames.add(track.album)
+			} else {
+				for (const artist of track.artists) visibleNames.add(artist)
+			}
+		}
+	}
 	const storeIndex = db.transaction(store).store.index(options.sort)
 
 	const { searchTerm, searchFn } = options
@@ -85,20 +105,7 @@ export const getLibraryItemIds = async <Store extends LibraryStoreName>(
 			data.push(trackId)
 		}
 	} else if (store === 'albums' || store === 'artists') {
-		// Hide legacy artist/album rows that were created by older metadata-only
-		// imports. They become visible automatically when an offline track exists.
-		const visibleNames = new Set<string>()
-		const tracksTransaction = db.transaction('tracks', 'readonly')
-		for await (const cursor of tracksTransaction.store) {
-			const track = cursor.value
-			if (isMetadataOnlyDiscoveryTrack(track)) continue
-			if (store === 'albums') {
-				visibleNames.add(track.album)
-			} else {
-				for (const artist of track.artists) visibleNames.add(artist)
-			}
-		}
-
+		// Hide legacy artist/album rows created by older metadata-only imports.
 		data = []
 		for await (const cursor of storeIndex.iterate()) {
 			if (options.signal?.aborted) break
