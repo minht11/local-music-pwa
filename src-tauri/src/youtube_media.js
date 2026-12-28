@@ -3,7 +3,7 @@
 // app's metadata and sends its buttons back to the player page.
 ;(() => {
 	const host = location.hostname
-	const isYouTube = /(^|\\.)youtube(-nocookie)?\\.com$/.test(host)
+	const isYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(host)
 	const session = navigator.mediaSession
 	if (window === window.parent || !isYouTube || !session) return
 
@@ -18,7 +18,7 @@
 	session.setActionHandler = () => {}
 
 	const fromPlayerPage = (event) =>
-		event.source === window.parent && /^http:\/\/(localhost|127\\.0\\.0\\.1):\\d+$/.test(event.origin)
+		event.source === window.parent && /^http:\/\/(localhost|127\.0\.0\.1):\\d+$/.test(event.origin)
 
 	window.addEventListener('message', (event) => {
 		const data = event.data && event.data.adiMetadata
