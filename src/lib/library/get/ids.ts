@@ -30,7 +30,7 @@ const filterVisibleTrackIds = async (trackIds: number[]): Promise<number[]> => {
 	})
 }
 
-type GetLibraryItemIdsIndex<Store extends LibraryStoreName> = IDBIndex<
+type GetLibraryItemIdsIndex<Store extends LibraryStoreName> = IDBPIndex<
 	AppDB,
 	[Store],
 	Store,
