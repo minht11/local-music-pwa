@@ -255,6 +255,11 @@ pub fn native_media_clear(
         .lock()
         .map_err(|_| "Native media controls are unavailable.".to_string())?;
     if let Some(controls) = controls.as_mut() {
+        // macOS can retain the previous Now Playing title unless metadata is cleared too.
+        #[cfg(target_os = "macos")]
+        controls
+            .set_metadata(MediaMetadata::default())
+            .map_err(|error| format!("Could not clear native media metadata: {error}"))?;
         controls
             .set_playback(MediaPlayback::Stopped)
             .map_err(|error| format!("Could not clear native media playback: {error}"))?;
