@@ -112,10 +112,15 @@ export const mergeSongMetadata = (
 
 	let artwork = existing.artwork
 	if (incoming.artwork && !isGenericArtwork(incoming.artwork)) {
-		// Prefer Apple Music (mzstatic) high-res cover art when available over YouTube thumbnails.
-		const incomingIsItunes = incoming.artwork.includes('mzstatic.com')
-		const existingIsItunes = existing.artwork.includes('mzstatic.com')
-		if (incomingIsItunes || !existingIsItunes || isGenericArtwork(existing.artwork)) {
+		const incomingIsYouTube =
+			incoming.artwork.includes('googleusercontent.com') ||
+			incoming.artwork.includes('ggpht.com') ||
+			incoming.artwork.includes('ytimg.com')
+		const existingIsYouTube =
+			existing.artwork.includes('googleusercontent.com') ||
+			existing.artwork.includes('ggpht.com') ||
+			existing.artwork.includes('ytimg.com')
+		if (incomingIsYouTube || isGenericArtwork(existing.artwork) || !existingIsYouTube) {
 			artwork = incoming.artwork
 		}
 	}

@@ -17,6 +17,25 @@ export interface GetLibraryItemIdsOptions<Store extends LibraryStoreName> {
 	signal?: AbortSignal
 }
 
+const hasNonEmptyAudioFile = (file: unknown): boolean =>
+	typeof file === 'object' &&
+	file !== null &&
+	'size' in file &&
+	typeof file.size === 'number' &&
+	file.size > 0
+
+const isMetadataOnlyDiscoveryTrack = (track: AppDB['tracks']['value']): boolean =>
+	track.uuid.startsWith('discovery:') && !hasNonEmptyAudioFile(track.file)
+
+const filterVisibleTrackIds = async (trackIds: number[]): Promise<number[]> => {
+	const db = await getDatabase()
+	const tracks = await Promise.all(trackIds.map((id) => db.get('tracks', id)))
+	return trackIds.filter((_, index) => {
+		const track = tracks[index]
+		return Boolean(track && !isMetadataOnlyDiscoveryTrack(track))
+	})
+}
+
 type GetLibraryItemIdsIndex<Store extends LibraryStoreName> = IDBPIndex<
 	AppDB,
 	[Store],
@@ -50,12 +69,52 @@ export const getLibraryItemIds = async <Store extends LibraryStoreName>(
 	options: GetLibraryItemIdsOptions<Store>,
 ): Promise<number[]> => {
 	const db = await getDatabase()
+	const visibleNames = new Set<string>()
+	if (store === 'albums' || store === 'artists') {
+		// Finish this read before opening the entity index transaction below.
+		const tracksTransaction = db.transaction('tracks', 'readonly')
+		for await (const cursor of tracksTransaction.store) {
+			const track = cursor.value
+			if (isMetadataOnlyDiscoveryTrack(track)) continue
+			if (store === 'albums') {
+				visibleNames.add(track.album)
+			} else {
+				for (const artist of track.artists) visibleNames.add(artist)
+			}
+		}
+	}
 	const storeIndex = db.transaction(store).store.index(options.sort)
 
 	const { searchTerm, searchFn } = options
 
 	let data: number[]
-	if (searchTerm && searchFn) {
+	if (store === 'tracks') {
+		// Discovery playlist imports are metadata-only until explicitly downloaded.
+		// Keep those records available to playlist queries without exposing them in
+		// ordinary Library track lists.
+		data = []
+		const seenTrackIds = new Set<number>()
+		for await (const cursor of storeIndex.iterate()) {
+			if (options.signal?.aborted) break
+			const trackId = cursor.primaryKey
+			if (seenTrackIds.has(trackId)) continue
+			seenTrackIds.add(trackId)
+			const track = cursor.value as AppDB['tracks']['value']
+			if (isMetadataOnlyDiscoveryTrack(track)) continue
+			if (searchTerm && searchFn && !searchFn(cursor.value, searchTerm)) continue
+			data.push(trackId)
+		}
+	} else if (store === 'albums' || store === 'artists') {
+		// Hide legacy artist/album rows created by older metadata-only imports.
+		data = []
+		for await (const cursor of storeIndex.iterate()) {
+			if (options.signal?.aborted) break
+			const entity = cursor.value as AppDB['albums']['value'] | AppDB['artists']['value']
+			if (!visibleNames.has(entity.name)) continue
+			if (searchTerm && searchFn && !searchFn(cursor.value, searchTerm)) continue
+			data.push(cursor.primaryKey)
+		}
+	} else if (searchTerm && searchFn) {
 		data = await getLibraryItemIdsWithSearchSlow(
 			storeIndex,
 			searchTerm,
@@ -82,7 +141,7 @@ export const dbGetAlbumTracksIdsByName = async (albumName: string): Promise<numb
 		keyRangePrefix<'tracks', 'byAlbumSorted'>([albumName]),
 	)
 
-	return tracksIds
+	return filterVisibleTrackIds(tracksIds)
 }
 
 export const dbGetArtistTracksIdsByName = async (artistName: string): Promise<number[]> => {
@@ -93,5 +152,5 @@ export const dbGetArtistTracksIdsByName = async (artistName: string): Promise<nu
 		keyRangeOnly<'tracks', 'artists'>(artistName),
 	)
 
-	return tracksIds
+	return filterVisibleTrackIds(tracksIds)
 }
