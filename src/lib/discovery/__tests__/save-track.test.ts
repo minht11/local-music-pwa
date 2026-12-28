@@ -35,6 +35,15 @@ describe('saveDiscoveryTrack', () => {
 
 	it('refreshes metadata and album membership for an already-saved Discovery track', async () => {
 		const trackId = await saveDiscoveryTrack(createDownload())
+		const db = await getDatabase()
+		const originalTrack = await db.get('tracks', trackId)
+		if (!originalTrack) throw new Error('Expected the downloaded Discovery track to exist.')
+		// fake-indexeddb does not preserve File.size, so restore the audio-size shape
+		// used by the application before exercising a metadata-only update.
+		await db.put('tracks', {
+			...originalTrack,
+			file: { name: originalTrack.fileName, size: 4 } as FileEntity,
+		})
 		const sameTrackId = await saveDiscoveryTrack(
 			createDownload({
 				name: 'Updated title',
@@ -48,7 +57,6 @@ describe('saveDiscoveryTrack', () => {
 
 		expect(sameTrackId).toBe(trackId)
 
-		const db = await getDatabase()
 		const track = await db.get('tracks', trackId)
 		const album = await db.getFromIndex('albums', 'name', 'Updated album')
 
