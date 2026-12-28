@@ -9,6 +9,11 @@ import {
 } from '#lib/discovery/save-track.ts'
 import { clearDatabaseStores } from '#lib/helpers/test-helpers.ts'
 import { toggleFavoriteTrack } from '#lib/library/playlists-actions.ts'
+import {
+	dbGetAlbumTracksIdsByName,
+	dbGetArtistTracksIdsByName,
+	getLibraryItemIds,
+} from '#lib/library/get/ids.ts'
 
 const createDownload = (overrides: Partial<DiscoveryDownload> = {}): DiscoveryDownload => ({
 	id: 'youtube-video-123',
@@ -61,6 +66,34 @@ describe('saveDiscoveryTrack', () => {
 
 		expect(await db.getFromIndex('albums', 'name', 'Original album')).toBeUndefined()
 		expect(await db.getFromIndex('artists', 'name', 'Original artist')).toBeUndefined()
+	})
+
+	it('hides legacy metadata-only Discovery rows from Library lists and entity pages', async () => {
+		const trackId = await saveDiscoveryTrack(createDownload({ audioData: '' }))
+		const db = await getDatabase()
+		const track = await db.get('tracks', trackId)
+		if (!track) throw new Error('Expected the metadata-only Discovery track to exist.')
+		await db.put('tracks', {
+			...track,
+			file: { name: track.fileName, size: 0 } as FileEntity,
+		})
+		await db.add('albums', {
+			id: 0,
+			name: 'Original album',
+			uuid: 'legacy-album',
+			artists: ['Original artist'],
+		})
+		await db.add('artists', {
+			id: 0,
+			name: 'Original artist',
+			uuid: 'legacy-artist',
+		})
+
+		expect(await getLibraryItemIds('tracks', { sort: 'name' })).toEqual([])
+		expect(await getLibraryItemIds('albums', { sort: 'name' })).toEqual([])
+		expect(await getLibraryItemIds('artists', { sort: 'name' })).toEqual([])
+		expect(await dbGetAlbumTracksIdsByName('Original album')).toEqual([])
+		expect(await dbGetArtistTracksIdsByName('Original artist')).toEqual([])
 	})
 
 	it('keeps queued metadata-only Discovery tracks undownloaded', async () => {
