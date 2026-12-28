@@ -46,6 +46,8 @@
 		{ label: 'Bollywood', query: 'top bollywood songs' },
 	] as const
 
+	const DISCOVERY_SESSION_KEY = 'adi-discovery.session.v1'
+
 
 	const player = usePlayer()
 	const dialogs = useDialogsStore()
@@ -191,7 +193,7 @@
 		}
 	}
 
-	const loadSongs = async (term: string, isTrendingLoad = false) => {
+	const loadSongs = async (term: string, isTrendingLoad = false, forceRefresh = false) => {
 		const clean = term.trim()
 		if (!clean) {
 			return
@@ -216,6 +218,11 @@
 		if (cached?.length) {
 			songs = cached
 			void refreshLibraryStates(cached)
+			if (!forceRefresh) {
+				loading = false
+				loadingTrending = false
+				return
+			}
 		} else {
 			songs = []
 		}
@@ -557,6 +564,25 @@
 			void goto('/library/tracks', { replaceState: true })
 			return
 		}
+		let savedScrollY = 0
+		try {
+			const saved = sessionStorage.getItem(DISCOVERY_SESSION_KEY)
+			if (saved) {
+				const state = JSON.parse(saved) as {
+					query?: string
+					activeCategory?: string
+					activeTab?: DiscoveryTab
+					scrollY?: number
+				}
+				query = state.query ?? ''
+				activeCategory = state.activeCategory ?? 'Trending'
+				activeTab = state.activeTab === 'saved' ? 'saved' : 'discover'
+				savedScrollY = Math.max(0, state.scrollY ?? 0)
+			}
+		} catch {
+			// Ignore stale or unavailable session state.
+		}
+
 		void loadSavedDiscoverySongs()
 
 		window.addEventListener('online', handleOnline)
@@ -572,7 +598,13 @@
 		})
 
 		if (isOnline) {
-			void loadSongs('top songs', true)
+			if (activeTab === 'discover') {
+				const categoryQuery =
+					QUICK_CATEGORIES.find((category) => category.label === activeCategory)?.query ??
+					'top songs'
+				void loadSongs(query || categoryQuery, !query && activeCategory === 'Trending')
+			}
+			requestAnimationFrame(() => window.scrollTo({ top: savedScrollY, behavior: 'instant' }))
 		} else {
 			loadingTrending = false
 			activeTab = 'saved'
@@ -580,6 +612,14 @@
 		}
 
 		return () => {
+			try {
+				sessionStorage.setItem(
+					DISCOVERY_SESSION_KEY,
+					JSON.stringify({ query, activeCategory, activeTab, scrollY: window.scrollY }),
+				)
+			} catch {
+					// Session persistence is best-effort.
+			}
 			window.removeEventListener('online', handleOnline)
 			window.removeEventListener('offline', handleOffline)
 			unsubscribeDb()
@@ -697,6 +737,20 @@
 					{activeCategory || m.discoveryTopTen()}
 				{/if}
 			</h2>
+
+			{#if activeTab === 'discover'}
+				<IconButton
+					icon="refresh"
+					tooltip="Refresh Discovery"
+					disabled={!isOnline || loading || loadingTrending}
+					onclick={() => {
+						const categoryQuery =
+							QUICK_CATEGORIES.find((category) => category.label === activeCategory)?.query ??
+							'top songs'
+						void loadSongs(query || categoryQuery, !query && activeCategory === 'Trending', true)
+					}}
+				/>
+			{/if}
 
 			{#if query && activeTab === 'discover'}
 				<Button
