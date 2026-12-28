@@ -11,9 +11,14 @@ export const createTracksCountPageQuery = (): Promise<PageQueryResult<number>> =
 
 			for await (const cursor of tx.store) {
 				const track = cursor.value
+				const hasNonEmptyAudioFile =
+					typeof track.file === 'object' &&
+					track.file !== null &&
+					'size' in track.file &&
+					typeof track.file.size === 'number' &&
+					track.file.size > 0
 				const metadataOnlyDiscovery =
-					track.uuid.startsWith('discovery:') &&
-					!(track.file instanceof Blob && track.file.size > 0)
+					track.uuid.startsWith('discovery:') && !hasNonEmptyAudioFile
 				if (!metadataOnlyDiscovery) count += 1
 			}
 
