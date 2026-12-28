@@ -1,13 +1,23 @@
+import { publishYouTubeMetadata, usesWebKitNowPlaying } from '#lib/audio/youtube-now-playing.ts'
 import { isDesktopApp } from '#lib/discovery/innertube.ts'
 import { formatArtists, formatNameOrUnknown } from '#lib/helpers/utils/text.ts'
 import type { Track } from '#lib/library/types.ts'
 import {
 	clearNativeMediaSession,
 	listenNativeMediaControls,
+	type NativeMediaAction,
 	updateNativeMediaSession,
 } from './native-media-session.ts'
 
-type MediaSessionTrack = Pick<Track, 'id' | 'name' | 'artists' | 'album' | 'artworkUrl'>
+type MediaSessionTrack = Pick<Track, 'id' | 'name' | 'artists' | 'album' | 'artworkUrl'> &
+	Partial<Pick<Track, 'uuid' | 'file'>>
+
+/** True when a track streams through the YouTube frame rather than a local file. */
+const isYouTubeStream = (track: MediaSessionTrack): boolean =>
+	track.uuid?.startsWith('youtube:') === true ||
+	(track.uuid?.startsWith('discovery:youtube:') === true &&
+		track.file instanceof Blob &&
+		track.file.size === 0)
 
 interface PlayerImpl {
 	activeTrack: MediaSessionTrack | undefined
@@ -26,13 +36,14 @@ interface PlayerImpl {
 export class MediaSessionController {
 	#player: PlayerImpl
 	#removeNativeListener: (() => void) | undefined
+	#removeFrameListener: (() => void) | undefined
 	#disposed = false
 
 	constructor(player: PlayerImpl) {
 		this.#player = player
 
 		// Native media controls are independent of the browser Media Session API.
-		void listenNativeMediaControls((action) => {
+		const handleAction = (action: NativeMediaAction) => {
 			switch (action.action) {
 				case 'play':
 					player.play()
@@ -62,7 +73,18 @@ export class MediaSessionController {
 					}
 					break
 			}
-		})
+		}
+
+		// Buttons on WebKit's YouTube-frame Now Playing card (macOS).
+		if (typeof window !== 'undefined') {
+			const onFrameAction = (event: Event) =>
+				handleAction((event as CustomEvent<NativeMediaAction>).detail)
+			window.addEventListener('adi-media-action', onFrameAction)
+			this.#removeFrameListener = () =>
+				window.removeEventListener('adi-media-action', onFrameAction)
+		}
+
+		void listenNativeMediaControls(handleAction)
 			.then((unlisten) => {
 				if (this.#disposed) unlisten?.()
 				else this.#removeNativeListener = unlisten
@@ -186,6 +208,24 @@ export class MediaSessionController {
 				}
 			}
 
+			if (usesWebKitNowPlaying() && isYouTubeStream(track)) {
+				const artwork =
+					!isVideoThumbnail && candidateArtworkSrc?.startsWith('https://')
+						? candidateArtworkSrc
+						: undefined
+				untrack(() => {
+					publishYouTubeMetadata({
+						title: track.name,
+						artist: formatArtists(track.artists),
+						album: formatNameOrUnknown(track.album),
+						artwork,
+					})
+					// Avoid publishing a second native Now Playing card.
+					void clearNativeMediaSession().catch(() => {})
+				})
+				return
+			}
+
 			untrack(() => {
 				void updateNativeMediaSession(
 					{
@@ -207,6 +247,7 @@ export class MediaSessionController {
 		this.#disposed = true
 		this.#removeNativeListener?.()
 		this.#removeNativeListener = undefined
+		this.#removeFrameListener?.()
 		void clearNativeMediaSession().catch(() => {})
 	}
 
