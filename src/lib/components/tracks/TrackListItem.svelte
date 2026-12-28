@@ -61,6 +61,7 @@
 	// rowIndexProp rerenders a lot even when it doesn't change
 	const rowIndex = $derived(rowIndexProp)
 
+	const player = usePlayer()
 	const externalTrack = $derived(player.getExternalTrack(trackId))
 	// Queue-only Discovery tracks use negative transient IDs and intentionally
 	// have no IndexedDB record. Missing library rows must not become query errors.
