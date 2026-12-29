@@ -46,6 +46,15 @@ describe('lyrics source', () => {
 		)
 		expect(getLyricsSource({ lyrics: { provider: 'local' } })).toBeUndefined()
 	})
+
+	it('shows the actual provider when the API marks lyrics as locally stored', () => {
+		expect(
+			getLyricsSource({
+				lyrics: { provider: 'local' },
+				sources: ['lrc-red'],
+			}),
+		).toBe('LRC Red')
+	})
 })
 
 describe('findLyrics', () => {

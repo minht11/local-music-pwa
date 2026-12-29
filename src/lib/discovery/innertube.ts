@@ -1,3 +1,4 @@
+import { isYouTubeImageUrl } from '#lib/helpers/utils/youtube-image.ts'
 import { invokeDesktop } from '#lib/platform/desktop.ts'
 import { type AudioDownload, decodeAudioDownload } from './audio-download.ts'
 
@@ -17,6 +18,15 @@ export interface InnerTubeSong {
 	itunesTrackId?: number
 	isExplicit: boolean
 }
+
+export interface InnerTubeSearchEntity {
+	id: string
+	title: string
+	subtitle: string
+	thumbnail: string
+}
+
+export type InnerTubeEntitySearchKind = 'artists' | 'albums' | 'playlists'
 
 export interface ResolvedInnerTubeSong extends InnerTubeSong {
 	/** False when a source could not be asked, so that gaps may be filled later. */
@@ -58,8 +68,37 @@ export interface YtdlpDownloadOptions {
 	saveToMusicDir?: boolean
 }
 
+const artistArtworkRequests = new Map<string, Promise<string | undefined>>()
+
+export const getInnerTubeArtistArtwork = (artistName: string): Promise<string | undefined> => {
+	const key = artistName.trim().toLocaleLowerCase()
+	if (!key) {
+		return Promise.resolve(undefined)
+	}
+
+	let request = artistArtworkRequests.get(key)
+	if (!request) {
+		request = invokeDesktop<string | null>('innertube_artist_artwork', { artistName })
+			.then((url) =>
+				url?.startsWith('https://') && isYouTubeImageUrl(url) ? url : undefined,
+			)
+			.catch((error: unknown) => {
+				artistArtworkRequests.delete(key)
+				throw error
+			})
+		artistArtworkRequests.set(key, request)
+	}
+
+	return request
+}
+
 export const searchInnerTube = (query: string): Promise<InnerTubeSong[]> =>
 	invokeDesktop('innertube_search', { query })
+
+export const searchInnerTubeEntities = (
+	query: string,
+	kind: InnerTubeEntitySearchKind,
+): Promise<InnerTubeSearchEntity[]> => invokeDesktop('innertube_search_entities', { query, kind })
 
 export const getInnerTubePlaylist = (playlistId: string): Promise<InnerTubePlaylist> =>
 	invokeDesktop('innertube_playlist', { playlistId })

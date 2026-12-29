@@ -13,17 +13,22 @@
 	const links: Links[] = [
 		{
 			title: m.aboutSourceCode(),
-			href: 'https://github.com/minht11/local-music-pwa',
+			href: 'https://github.com/nationdex/music',
 			icon: 'github',
 		},
 		{
 			title: m.aboutPrivacy(),
-			href: 'https://github.com/minht11/local-music-pwa#privacy',
+			href: 'https://blog.adi.rest/posts/policy/privacy/',
 			icon: 'lockCheck',
 		},
 		{
+			title: m.aboutTerms(),
+			href: 'https://blog.adi.rest/posts/policy/tos/',
+			icon: 'information',
+		},
+		{
 			title: m.aboutJoinDiscord(),
-			href: 'https://discord.gg/9z3BnHuXZb',
+			href: 'https://discord.gg/bHAvYv8zp5',
 			icon: 'discord',
 		},
 		{
@@ -36,9 +41,17 @@
 
 <PlainLayout title={m.about()}>
 	<section class="m-auto flex w-full flex-col select-text sm:max-w-lg">
-		<div class="mb-10 flex flex-col items-center gap-4 text-center text-headline-md">
+		<div class="mb-10 flex flex-col items-center gap-2 text-center">
 			<img src={asset('icons/adi.svg')} alt="" class="size-16">
-			{m.appName()}
+			<div class="text-headline-md">{m.appName()}</div>
+			<a
+				href="https://github.com/minht11/local-music-pwa"
+				class="text-body-sm text-onSurfaceVariant"
+				target="_blank"
+				rel="noopener"
+			>
+				{m.aboutForkCredit()}
+			</a>
 		</div>
 
 		<ul class="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
@@ -47,7 +60,7 @@
 					<a
 						{@attach ripple()}
 						href={link.href}
-						class="relative flex w-full items-center gap-4 overflow-clip rounded-lg border border-primary/10 bg-surfaceContainerLowest p-4 transition-transform hover:-translate-y-1"
+						class="relative flex w-full items-center gap-4 overflow-clip rounded-lg border border-primary/10 bg-surfaceContainerLowest p-4"
 						target="_blank"
 						rel="noopener"
 					>

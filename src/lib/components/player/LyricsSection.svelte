@@ -11,7 +11,8 @@
 		paused: boolean
 	}
 
-	const HIDE_VERSION_CSS = '.version-info { display: none !important; }'
+	const HIDE_COMPONENT_SOURCE_CSS =
+		'.lyrics-footer .source-info, .version-info { display: none !important; }'
 
 	const player = usePlayer()
 	const track = $derived(player.activeTrack)
@@ -77,7 +78,7 @@
 		const style = document.createElement('style')
 		root.append(style)
 		const unwatch = watchCustomCss((css) => {
-			style.textContent = `${HIDE_VERSION_CSS}\n${css}`
+			style.textContent = `${HIDE_COMPONENT_SOURCE_CSS}\n${css}`
 		})
 
 		return () => {

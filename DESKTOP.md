@@ -1,6 +1,8 @@
 # Adi Music desktop
 
 The web app remains a local music library. Online discovery is available only in the Tauri desktop app.
+Discover searches songs, artists, albums, and YouTube Music playlists. Artist and album results can start a song search, and public playlists can be imported into the local library without downloading audio.
+On macOS, closing the main window with Cmd+W minimizes it instead of stopping playback; use Cmd+Q to quit the app.
 
 ## Development
 
@@ -19,6 +21,8 @@ pnpm tauri:build
 Desktop app icons are committed. After changing the artwork in `ios icons/music.icon`, regenerate them with `pnpm icons:generate`.
 
 The desktop app uses Tauri 2 and a native Rust InnerTube client. It reads the current YouTube Music web client configuration at runtime instead of relying on a hard-coded API key or client version.
+
+The macOS DMG uses `static/icons/dmg.png` as its Finder window background and includes an Applications shortcut for drag-and-drop installation.
 
 ## Discord Rich Presence
 
@@ -43,7 +47,7 @@ The app looks for a newer release when it starts and asks before installing it. 
 `src-tauri/src` contains:
 
 - `discovery.rs`: commands behind the Discover page
-- `innertube/`: YouTube Music client (`client` for requests, `parse` for songs, `playlist`)
+- `innertube/`: YouTube Music client (`client` for requests, `parse` for search results, `playlist`)
 - `itunes.rs`: fills gaps in song metadata
 - `ytdlp/`: optional use of an installed yt-dlp
 - `audio_response.rs`: format in which audio is handed to the web view, decoded by `src/lib/discovery/audio-download.ts`

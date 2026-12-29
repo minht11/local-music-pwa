@@ -20,9 +20,22 @@ pub fn run() {
         .manage(discord::DiscordPresence::new())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .on_window_event(|window, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                if let Err(error) = window.minimize() {
+                    eprintln!("Could not minimize the window on close: {error}");
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (window, event);
+        })
         .invoke_handler(tauri::generate_handler![
             youtube_embed::youtube_embed_url,
             discovery::innertube_search,
+            discovery::innertube_search_entities,
+            discovery::innertube_artist_artwork,
             discovery::innertube_playlist,
             discovery::innertube_lyrics,
             discovery::innertube_resolve_metadata,

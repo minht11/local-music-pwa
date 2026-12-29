@@ -86,6 +86,10 @@ const flush = async (): Promise<void> => {
 		try {
 			await send(next)
 		} catch (error) {
+			if (next !== 'clear' && getSignature(next) === lastSentSignature) {
+				lastSentAt = 0
+				lastSentSignature = ''
+			}
 			// Discord is optional and often not running.
 			console.debug('Discord presence update failed', error)
 		}

@@ -1,5 +1,15 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import {
+	copyFileSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	unlinkSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
@@ -139,25 +149,37 @@ if (process.platform === 'darwin') {
 		`Adi Music_${isUniversal ? 'universal' : process.arch}.dmg`,
 	)
 	const temporaryDmg = resolve(dmgDirectory, `.adi-music-${process.pid}.dmg`)
-	const { mkdirSync, existsSync, renameSync, unlinkSync } = await import('node:fs')
+	const writableDmg = resolve(dmgDirectory, `.adi-music-${process.pid}-rw.dmg`)
+	const dmgBackground = resolve(root, 'static/icons/dmg.png')
 
 	if (!existsSync(appPath)) {
 		throw new Error(`Expected macOS app bundle was not created: ${appPath}`)
+	}
+	if (!existsSync(dmgBackground)) {
+		throw new Error(`Expected macOS DMG background image was not found: ${dmgBackground}`)
 	}
 	mkdirSync(dmgDirectory, { recursive: true })
 
 	// This custom DMG path bypasses Tauri's DMG bundler, so it must create the
 	// conventional Applications shortcut itself. Stage the app and /Applications.
 	const dmgSource = mkdtempSync(resolve(tmpdir(), 'adi-music-dmg-'))
+	const backgroundDirectory = resolve(dmgSource, '.background')
+	const mountpoint = mkdtempSync(resolve(tmpdir(), 'adi-music-dmg-mount-'))
+	let mounted = false
 	try {
 		cpSync(appPath, resolve(dmgSource, 'Adi Music.app'), { recursive: true })
 		symlinkSync('/Applications', resolve(dmgSource, 'Applications'), 'dir')
+		mkdirSync(backgroundDirectory)
+		copyFileSync(dmgBackground, resolve(backgroundDirectory, 'background.png'))
 
 		let created = false
 		for (let attempt = 1; attempt <= 3; attempt += 1) {
 			try {
 				if (existsSync(temporaryDmg)) {
 					unlinkSync(temporaryDmg)
+				}
+				if (existsSync(writableDmg)) {
+					unlinkSync(writableDmg)
 				}
 				run('hdiutil', [
 					'create',
@@ -168,15 +190,67 @@ if (process.platform === 'darwin') {
 					dmgSource,
 					'-ov',
 					'-format',
+					'UDRW',
+					writableDmg,
+				])
+				run('hdiutil', [
+					'attach',
+					'-quiet',
+					'-readwrite',
+					'-noverify',
+					'-noautoopen',
+					'-mountpoint',
+					mountpoint,
+					writableDmg,
+				])
+				mounted = true
+				run('osascript', [
+					'-e',
+					`
+						tell application "Finder"
+							tell disk "Adi Music"
+								open
+								set current view of container window to icon view
+								set toolbar visible of container window to false
+								set statusbar visible of container window to false
+								set bounds of container window to {100, 100, 760, 520}
+								set icon size of icon view options of container window to 96
+								set arrangement of icon view options of container window to not arranged
+								set background picture of icon view options of container window to file ".background:background.png"
+								set position of item "Adi Music.app" to {160, 210}
+								set position of item "Applications" to {500, 210}
+								update without registering applications
+								close
+								open
+							end tell
+						end tell
+					`,
+				])
+				run('hdiutil', ['detach', '-quiet', mountpoint])
+				mounted = false
+				run('hdiutil', [
+					'convert',
+					writableDmg,
+					'-quiet',
+					'-format',
 					'UDZO',
+					'-o',
 					temporaryDmg,
 				])
+				unlinkSync(writableDmg)
 				renameSync(temporaryDmg, dmgPath)
 				created = true
 				break
 			} catch (error) {
+				if (mounted) {
+					run('hdiutil', ['detach', '-quiet', mountpoint])
+					mounted = false
+				}
 				if (existsSync(temporaryDmg)) {
 					unlinkSync(temporaryDmg)
+				}
+				if (existsSync(writableDmg)) {
+					unlinkSync(writableDmg)
 				}
 				if (attempt === 3) {
 					throw error
@@ -192,6 +266,16 @@ if (process.platform === 'darwin') {
 		}
 		console.log(`Created macOS installer with Applications shortcut: ${dmgPath}`)
 	} finally {
-		rmSync(dmgSource, { recursive: true, force: true })
+		try {
+			if (mounted) {
+				run('hdiutil', ['detach', '-quiet', mountpoint])
+				mounted = false
+			}
+		} finally {
+			rmSync(dmgSource, { recursive: true, force: true })
+			if (!mounted) {
+				rmSync(mountpoint, { recursive: true, force: true })
+			}
+		}
 	}
 }

@@ -1,6 +1,6 @@
 //! Commands behind the Discover page.
 
-use reqwest::header::{CONTENT_RANGE, RANGE};
+use reqwest::header::{CONTENT_RANGE, ORIGIN, RANGE, REFERER, USER_AGENT};
 use reqwest::StatusCode;
 use serde::Serialize;
 use std::time::Duration;
@@ -19,6 +19,19 @@ pub async fn innertube_search(query: String) -> Result<Vec<MusicItem>, String> {
     let mut items = innertube::search(&query).await?;
     itunes::enrich(query.trim(), &mut items).await;
     Ok(items)
+}
+
+#[tauri::command]
+pub async fn innertube_search_entities(
+    query: String,
+    kind: String,
+) -> Result<Vec<innertube::SearchEntity>, String> {
+    innertube::search_entities(&query, &kind).await
+}
+
+#[tauri::command]
+pub async fn innertube_artist_artwork(artist_name: String) -> Result<Option<String>, String> {
+    innertube::artist_artwork(&artist_name).await
 }
 
 #[tauri::command]
@@ -111,21 +124,27 @@ fn parse_total_size(content_range: &str) -> Option<usize> {
     content_range.rsplit_once('/')?.1.parse().ok()
 }
 
+fn audio_range_request(
+    url: &str,
+    range: &str,
+    user_agent: Option<&str>,
+) -> reqwest::RequestBuilder {
+    let request = http::client().get(url).header(RANGE, range);
+    match user_agent {
+        Some(user_agent) => request.header(USER_AGENT, user_agent),
+        None => request
+            .header(REFERER, "https://music.youtube.com/")
+            .header(ORIGIN, "https://music.youtube.com"),
+    }
+}
+
 /// YouTube slows down whoever requests a whole file at once, so it is read in parts.
 async fn fetch_in_ranges(url: &str, user_agent: Option<&str>) -> Result<Vec<u8>, String> {
     let mut audio = Vec::new();
     loop {
         let range = format!("bytes={}-{}", audio.len(), audio.len() + RANGE_BYTES - 1);
-        let request = http::client().get(url).header(RANGE, range);
         // The request has to look like it comes from the client which was given the URL.
-        let request = request
-            .header(reqwest::header::REFERER, "https://music.youtube.com/")
-            .header(reqwest::header::ORIGIN, "https://music.youtube.com");
-        let request = match user_agent {
-            Some(user_agent) => request.header(reqwest::header::USER_AGENT, user_agent),
-            None => request,
-        };
-        let mut response = request
+        let mut response = audio_range_request(url, &range, user_agent)
             .timeout(DOWNLOAD_TIMEOUT)
             .send()
             .await
@@ -173,12 +192,12 @@ pub async fn download_track_bytes(video_id: String) -> Result<Response, String> 
     .map_err(|_| "The audio download timed out.".to_string())?;
     let audio = match first_attempt {
         Ok(audio) => audio,
-        Err(error) if error.contains("HTTP 403") && player.user_agent != Some("com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip") => {
-            // Signed WEB_REMIX URLs can be rejected by Google's media CDN. Request
-            // a fresh Android-client URL and restart the range transfer from byte 0.
+        Err(error) if error.contains("HTTP 403") => {
+            // A signed URL can be rejected even when it came from the Android
+            // client. Refresh it once and restart the range transfer from byte 0.
             player = innertube::player_android(&video_id).await?;
             let android_url = player.audio_url.as_deref().ok_or_else(|| {
-                "YouTube rejected the web audio URL and did not provide an Android audio stream.".to_string()
+                "YouTube rejected the audio URL and did not provide an Android audio stream.".to_string()
             })?;
             tokio::time::timeout(
                 DOWNLOAD_TIMEOUT,
@@ -210,5 +229,35 @@ mod tests {
         assert_eq!(parse_total_size("bytes 0-99/1234"), Some(1234));
         assert_eq!(parse_total_size("bytes 0-99/*"), None);
         assert_eq!(parse_total_size("invalid"), None);
+    }
+
+    #[test]
+    fn range_headers_match_the_player_client() {
+        let web_request = audio_range_request("https://example.com/audio", "bytes=0-1", None)
+            .build()
+            .unwrap();
+        assert_eq!(
+            web_request.headers().get(REFERER).unwrap(),
+            "https://music.youtube.com/"
+        );
+        assert_eq!(
+            web_request.headers().get(ORIGIN).unwrap(),
+            "https://music.youtube.com"
+        );
+
+        let android_user_agent = "com.google.youtube/20.10.38 (Linux; U; Android 11) gzip";
+        let android_request = audio_range_request(
+            "https://example.com/audio",
+            "bytes=0-1",
+            Some(android_user_agent),
+        )
+        .build()
+        .unwrap();
+        assert_eq!(
+            android_request.headers().get(USER_AGENT).unwrap(),
+            android_user_agent
+        );
+        assert!(android_request.headers().get(REFERER).is_none());
+        assert!(android_request.headers().get(ORIGIN).is_none());
     }
 }

@@ -12,6 +12,7 @@ on:
       - "vite.config.ts"
       - "scripts/generate-app-icons.mjs"
       - "scripts/tauri-build.mjs"
+      - "static/icons/dmg.png"
       - "pnpm-workspace.yaml"
       - "ios icons/**"
   push:
@@ -26,6 +27,7 @@ on:
       - "vite.config.ts"
       - "scripts/generate-app-icons.mjs"
       - "scripts/tauri-build.mjs"
+      - "static/icons/dmg.png"
       - "pnpm-workspace.yaml"
       - "ios icons/**"
 
