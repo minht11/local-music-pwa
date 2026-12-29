@@ -18,7 +18,9 @@ const normalize = (value: string): string =>
 	value.trim().toLocaleLowerCase().replace(WHITESPACE, ' ')
 
 const fetchArtwork = async (params: URLSearchParams): Promise<ArtworkApiResponse | undefined> => {
-	const response = await fetch(`${API_URL}?${params.toString()}`)
+	const response = await fetch(`${API_URL}?${params.toString()}`, {
+		signal: AbortSignal.timeout(15_000),
+	})
 	if (response.status === 404) {
 		return undefined
 	}
@@ -36,7 +38,7 @@ export const getAnimatedArtwork = async (
 	album: string,
 	title?: string,
 ): Promise<AnimatedArtwork | undefined> => {
-	const key = [artist, album].map(normalize).join('|')
+	const key = [artist, album, title ?? ''].map(normalize).join('|')
 	const db = await getDatabase()
 	const cached = await db.get('animatedArtworks', key)
 	if (cached && Date.now() - cached.fetchedAt < CACHE_MAX_AGE) {
