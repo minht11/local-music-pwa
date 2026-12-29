@@ -118,7 +118,11 @@ async fn fetch_in_ranges(url: &str) -> Result<Vec<u8>, String> {
         let range = format!("bytes={}-{}", audio.len(), audio.len() + RANGE_BYTES - 1);
         let mut response = http::client()
             .get(url)
+            // Googlevideo signed streams can reject requests that do not look
+            // like the YouTube Music player which issued the stream URL.
             .header(RANGE, range)
+            .header(reqwest::header::REFERER, "https://music.youtube.com/")
+            .header(reqwest::header::ORIGIN, "https://music.youtube.com")
             .timeout(DOWNLOAD_TIMEOUT)
             .send()
             .await
