@@ -22,6 +22,27 @@ interface PlayerImpl {
 const MAX_REMEMBERED_TRACKS = 100
 const POSITION_REFRESH_INTERVAL_SECONDS = 15
 
+const isSafeArtworkUrl = (value: string | undefined): value is string => {
+	if (!value) {
+		return false
+	}
+
+	try {
+		const url = new URL(value)
+		return (
+			url.protocol === 'https:' &&
+			Boolean(url.hostname) &&
+			!url.username &&
+			!url.password &&
+			url.hostname !== 'localhost' &&
+			url.hostname !== '127.0.0.1' &&
+			url.hostname !== '[::1]'
+		)
+	} catch {
+		return false
+	}
+}
+
 /** Publishes the playing track to Discord. Does nothing outside of the desktop app. */
 export class DiscordPresenceController {
 	readonly #player: PlayerImpl
@@ -77,11 +98,13 @@ export class DiscordPresenceController {
 	}
 
 	#getCover(track: Track & { youtubeVideoId?: string }): string | undefined {
-		const { artworkUrl } = track
-		if (artworkUrl?.startsWith('https://') && !isYouTubeImageUrl(artworkUrl)) {
-			return artworkUrl
+		const cached = this.#covers.get(track.id)
+		if (isSafeArtworkUrl(cached)) {
+			return cached
 		}
 
+		// Resolve Apple Music artwork even when the original thumbnail is a valid
+		// HTTPS URL. The resolved cover takes priority once the lookup completes.
 		if (!this.#covers.has(track.id)) {
 			this.#rememberCover(track.id, undefined)
 			const videoId = track.youtubeVideoId ?? getSavedYouTubeVideoId(track)
@@ -90,7 +113,8 @@ export class DiscordPresenceController {
 			}
 		}
 
-		return this.#covers.get(track.id)
+		const original = track.artworkUrl
+		return isSafeArtworkUrl(original) && !isYouTubeImageUrl(original) ? original : undefined
 	}
 
 	async #lookUpCover(track: Track, videoId: string): Promise<void> {
@@ -99,7 +123,7 @@ export class DiscordPresenceController {
 			// Prefer the verified Apple cover, but still publish usable HTTPS metadata
 			// artwork when Apple has no match instead of leaving RPC image-less.
 			const cover = appleArtwork ?? song.artwork
-			if (!cover?.startsWith('https://')) {
+			if (!isSafeArtworkUrl(cover)) {
 				return
 			}
 

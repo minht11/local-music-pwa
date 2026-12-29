@@ -91,15 +91,25 @@ async fn send(endpoint: &str, body: &Value, cfg: &ClientConfig) -> Result<Value,
     }
 
     let url = format!("{API}/{endpoint}?key={}&prettyPrint=false", cfg.key);
-    let version = HeaderValue::from_str(&cfg.version).map_err(|e| RequestError::Failed(e.to_string()))?;
+    // Keep the request headers aligned with the client context. Android stream
+    // URLs are signed for the Android app identity, not the WEB_REMIX browser.
+    let client_name = body.pointer("/context/client/clientName").and_then(Value::as_str).unwrap_or("WEB_REMIX");
+    let (client_header, request_user_agent) = match client_name {
+        "ANDROID" => ("3", "com.google.youtube/20.10.38 (Linux; U; Android 11) gzip"),
+        _ => ("67", USER_AGENT),
+    };
+    let client_version = body.pointer("/context/client/clientVersion")
+        .and_then(Value::as_str)
+        .unwrap_or(&cfg.version);
+    let version = HeaderValue::from_str(client_version).map_err(|e| RequestError::Failed(e.to_string()))?;
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert("x-goog-api-format-version", HeaderValue::from_static("1"));
     headers.insert(ACCEPT, HeaderValue::from_static("*/*"));
-    headers.insert(USER_AGENT_HEADER, HeaderValue::from_static(USER_AGENT));
+    headers.insert(USER_AGENT_HEADER, HeaderValue::from_static(request_user_agent));
     headers.insert("x-origin", HeaderValue::from_static("https://music.youtube.com"));
     headers.insert("referer", HeaderValue::from_static(HOME));
-    headers.insert("x-youtube-client-name", HeaderValue::from_static("67"));
+    headers.insert("x-youtube-client-name", HeaderValue::from_static(client_header));
     headers.insert("x-youtube-client-version", version);
     let response = client().post(url).headers(headers).json(&body).send().await
         .map_err(|e| RequestError::Failed(format!("InnerTube {endpoint} request failed: {e}")))?;

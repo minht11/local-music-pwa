@@ -59,6 +59,14 @@ export class RadioController {
 		this.#markSeen(song.videoId)
 	}
 
+	/** Stops recommendation playback when the user chooses an explicit album or playlist. */
+	stop(): void {
+		this.#session += 1
+		this.enabled = false
+		this.#prefetchingSession = null
+		this.#removeQueuedRows()
+	}
+
 	/** Shows recommendations as upcoming rows. They are streamed only once they play. */
 	async prefetch(seed: DiscoverySong): Promise<void> {
 		const session = this.#session

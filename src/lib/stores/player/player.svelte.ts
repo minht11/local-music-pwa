@@ -485,6 +485,9 @@ export class PlayerStore {
 			return
 		}
 
+		// An explicit playlist/album/artist selection owns playback until it ends.
+		// Do not let an earlier Discovery Radio session append unrelated tracks.
+		this.#radio.stop()
 		this.#beginEntryPlayback(this.#queue.setSource(list, start, origin))
 	}
 

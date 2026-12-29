@@ -118,11 +118,12 @@ async fn fetch_in_ranges(url: &str, user_agent: Option<&str>) -> Result<Vec<u8>,
         let range = format!("bytes={}-{}", audio.len(), audio.len() + RANGE_BYTES - 1);
         let request = http::client().get(url).header(RANGE, range);
         // The request has to look like it comes from the client which was given the URL.
+        let request = request
+            .header(reqwest::header::REFERER, "https://music.youtube.com/")
+            .header(reqwest::header::ORIGIN, "https://music.youtube.com");
         let request = match user_agent {
             Some(user_agent) => request.header(reqwest::header::USER_AGENT, user_agent),
-            None => request
-                .header(reqwest::header::REFERER, "https://music.youtube.com/")
-                .header(reqwest::header::ORIGIN, "https://music.youtube.com"),
+            None => request,
         };
         let mut response = request
             .timeout(DOWNLOAD_TIMEOUT)
@@ -160,13 +161,34 @@ async fn fetch_in_ranges(url: &str, user_agent: Option<&str>) -> Result<Vec<u8>,
 
 #[tauri::command]
 pub async fn download_track_bytes(video_id: String) -> Result<Response, String> {
-    let player = innertube::player(&video_id).await?;
-    let stream_url = player.audio_url.ok_or_else(|| {
+    let mut player = innertube::player(&video_id).await?;
+    let stream_url = player.audio_url.clone().ok_or_else(|| {
         "YouTube Music did not provide a directly accessible audio stream for this track.".to_string()
     })?;
-    let audio = tokio::time::timeout(DOWNLOAD_TIMEOUT, fetch_in_ranges(&stream_url, player.user_agent))
-        .await
-        .map_err(|_| "The audio download timed out.".to_string())??;
+    let first_attempt = tokio::time::timeout(
+        DOWNLOAD_TIMEOUT,
+        fetch_in_ranges(&stream_url, player.user_agent),
+    )
+    .await
+    .map_err(|_| "The audio download timed out.".to_string())?;
+    let audio = match first_attempt {
+        Ok(audio) => audio,
+        Err(error) if error.contains("HTTP 403") && player.user_agent != Some("com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip") => {
+            // Signed WEB_REMIX URLs can be rejected by Google's media CDN. Request
+            // a fresh Android-client URL and restart the range transfer from byte 0.
+            player = innertube::player_android(&video_id).await?;
+            let android_url = player.audio_url.as_deref().ok_or_else(|| {
+                "YouTube rejected the web audio URL and did not provide an Android audio stream.".to_string()
+            })?;
+            tokio::time::timeout(
+                DOWNLOAD_TIMEOUT,
+                fetch_in_ranges(android_url, player.user_agent),
+            )
+            .await
+            .map_err(|_| "The Android audio download timed out.".to_string())??
+        }
+        Err(error) => return Err(error),
+    };
     if audio.is_empty() {
         return Err("The audio source returned an empty file.".into());
     }

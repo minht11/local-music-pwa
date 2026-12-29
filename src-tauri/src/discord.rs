@@ -2,10 +2,26 @@ use discord_rich_presence::{
     activity::{Activity, ActivityType, Assets, StatusDisplayType, Timestamps},
     DiscordIpc, DiscordIpcClient,
 };
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct DiscordPresence(Mutex<Option<DiscordIpcClient>>);
+
+fn validated_artwork_url(value: Option<&str>) -> Option<&str> {
+    let value = value?.trim();
+    let url = reqwest::Url::parse(value).ok()?;
+    let host = url.host_str()?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok()
+    {
+        return None;
+    }
+    Some(value)
+}
 
 impl DiscordPresence {
     pub fn new() -> Self {
@@ -68,9 +84,7 @@ pub fn discord_presence_update(
     let artist_name = limit(artist.to_string());
     let state_text = artist_name.clone();
     // Discord can fetch public HTTPS artwork URLs directly. Never send local blob/file URLs.
-    let artwork_url = payload.artwork_url.as_deref()
-        .map(str::trim)
-        .filter(|url| url.starts_with("https://"));
+    let artwork_url = validated_artwork_url(payload.artwork_url.as_deref());
     // Discord shows the text of the large image as the album.
     let album_text = payload.album.as_deref().map(str::trim).filter(|album| !album.is_empty());
     let album_text = limit(album_text.unwrap_or(title).to_string());

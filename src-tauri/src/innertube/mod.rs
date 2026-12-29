@@ -107,6 +107,10 @@ pub async fn player(video_id: &str) -> Result<PlayerInfo, String> {
         }).unwrap_or(web_response)
     };
 
+    parse_player_response(response, user_agent)
+}
+
+fn parse_player_response(response: Value, user_agent: Option<&'static str>) -> Result<PlayerInfo, String> {
     let status = response.pointer("/playabilityStatus/status").and_then(Value::as_str).unwrap_or("UNKNOWN");
     if status != "OK" {
         let reason = response.pointer("/playabilityStatus/reason").and_then(Value::as_str).unwrap_or(status);
@@ -121,6 +125,26 @@ pub async fn player(video_id: &str) -> Result<PlayerInfo, String> {
     let mime_type = format.and_then(|f| f.get("mimeType").and_then(Value::as_str).map(str::to_string));
     let duration_seconds = response.pointer("/videoDetails/lengthSeconds").and_then(Value::as_str).and_then(|s| s.parse().ok()).unwrap_or(0);
     Ok(PlayerInfo { duration_seconds, audio_url, mime_type, user_agent })
+}
+
+/// Requests a fresh Android-client stream. Used when a WEB_REMIX URL is rejected by the CDN.
+pub async fn player_android(video_id: &str) -> Result<PlayerInfo, String> {
+    let android_context = json!({
+        "client": {
+            "clientName": "ANDROID",
+            "clientVersion": "20.10.38",
+            "androidSdkVersion": 30,
+            "hl": "en",
+            "gl": "US"
+        }
+    });
+    let response = post("player", json!({
+        "context": android_context,
+        "videoId": video_id,
+        "contentCheckOk": true,
+        "racyCheckOk": true
+    })).await?;
+    parse_player_response(response, Some(ANDROID_USER_AGENT))
 }
 
 pub async fn lyrics(video_id: &str) -> Result<Value, String> {
