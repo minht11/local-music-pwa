@@ -46,11 +46,11 @@
 					artist: data.artist,
 					album: data.album,
 					artwork: data.artwork
-\t\t\t\t\t? ['96x96', '128x128', '192x192', '256x256', '384x384', '512x512'].map((sizes) => ({
-\t\t\t\t\t\t\tsrc: data.artwork,
-\t\t\t\t\t\t\tsizes,
-\t\t\t\t\t\t}))
-\t\t\t\t\t: [],
+					? ['96x96', '128x128', '192x192', '256x256', '384x384', '512x512'].map((sizes) => ({
+						src: data.artwork,
+						sizes,
+					}))
+					: [],
 				}),
 			)
 			setHandler('play', () => send('play'))
