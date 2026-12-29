@@ -7,12 +7,12 @@
 	import {
 		createManagedArtwork,
 		getAlbumManagedArtworkSource,
-	} from '#lib/helpers/create-managed-artwork.svelte.ts'
+	} from '#lib/library/artwork/managed-artwork.svelte.ts'
 	import { dbGetAlbumTracksIdsByName, dbGetArtistTracksIdsByName } from '#lib/library/get/ids.ts'
 	import type { AlbumData, ArtistData } from '#lib/library/get/value.ts'
 	import { createLibraryValueQuery } from '#lib/library/get/value-queries.ts'
-	import Artwork from '../Artwork.svelte'
 	import AnimatedArtwork from '../AnimatedArtwork.svelte'
+	import Artwork from '../Artwork.svelte'
 
 	export type LibraryGridItemType = 'albums' | 'artists'
 

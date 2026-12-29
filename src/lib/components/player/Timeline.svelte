@@ -46,6 +46,7 @@
 	</div>
 
 	<Slider
+		label={m.playerSeek()}
 		disabled={!player.activeTrack}
 		{max}
 		bind:value={getSliderValue, setSliderValue}

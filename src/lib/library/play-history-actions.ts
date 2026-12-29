@@ -1,7 +1,7 @@
 import { getDatabase } from '#lib/db/database.ts'
+import type { PlayHistoryEntry } from '#lib/db/entities.ts'
 import { dispatchDatabaseChangedEvent } from '#lib/db/events.ts'
-import { createUIAction } from '#lib/helpers/ui-action.ts'
-import type { PlayHistoryEntry } from './types.ts'
+import { createUIAction } from './ui-action.ts'
 
 const PLAY_HISTORY_LIMIT = 100
 
@@ -23,7 +23,7 @@ export const dbAddToPlayHistory = async (
 	// Local tracks must still exist. External tracks carry their own history snapshot
 	// and deliberately do not become library entries just because they were played.
 	const trackExists = trackId > 0 && (await tracksStore.count(trackId)) > 0
-	if (!trackExists && !snapshot) {
+	if (!(trackExists || snapshot)) {
 		await tx.done
 		return
 	}
@@ -38,7 +38,9 @@ export const dbAddToPlayHistory = async (
 	// existing history row for the same video so repeat listens do not crowd out
 	// other songs in the 100-entry history.
 	const existingExternal = snapshot?.youtubeVideoId
-		? (await store.getAll()).find((entry) => entry.snapshot?.youtubeVideoId === snapshot.youtubeVideoId)
+		? (await store.getAll()).find(
+				(entry) => entry.snapshot?.youtubeVideoId === snapshot.youtubeVideoId,
+			)
 		: undefined
 	const existingKey = existingExternal?.id ?? (await store.index('trackId').getKey(trackId))
 	if (existingKey === undefined) {

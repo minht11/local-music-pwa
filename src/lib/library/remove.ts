@@ -1,11 +1,11 @@
 import type { IDBPTransaction } from 'idb'
 import { type AppDB, getDatabase } from '#lib/db/database.ts'
+import type { Track } from '#lib/db/entities.ts'
 import { type DatabaseChangeDetails, dispatchDatabaseChangedEvent } from '#lib/db/events.ts'
 import { keyRangeOnly } from '#lib/db/key-range.ts'
-import { dbDeleteOrphanedImagesWithTx } from './images.ts'
-import type { Track } from './types.ts'
+import { dbDeleteOrphanedImagesWithTx } from '#lib/library/artwork/images.ts'
 
-type TrackOperationsTransaction = IDBPTransaction<
+export type TrackOperationsTransaction = IDBPTransaction<
 	AppDB,
 	('tracks' | 'albums' | 'artists' | 'playlistEntries' | 'playHistory' | 'images')[],
 	'readwrite'
@@ -71,7 +71,7 @@ const dbRemoveTracksFromAllPlaylistsWithTx = async (
 	return changes
 }
 
-const dbRemoveUnusedAlbumsWithTx = async (
+export const dbRemoveUnusedAlbumsWithTx = async (
 	tx: TrackOperationsTransaction,
 	albumNames: readonly Track['album'][],
 ) => {
@@ -104,7 +104,7 @@ const dbRemoveUnusedAlbumsWithTx = async (
 	return { changes, imageHashes }
 }
 
-const dbRemoveUnusedArtistsWithTx = async (
+export const dbRemoveUnusedArtistsWithTx = async (
 	tx: TrackOperationsTransaction,
 	artistNames: readonly string[],
 ) => {

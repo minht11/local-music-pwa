@@ -1,8 +1,8 @@
 {
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/200.html"
-    }
-  ]
+	"rewrites": [
+		{
+			"source": "/(.*)",
+			"destination": "/200.html"
+		}
+	]
 }

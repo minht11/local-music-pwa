@@ -1,6 +1,6 @@
 import '../app.css'
 import { browser } from '$app/env'
-import { registerServiceWorker } from '#lib/helpers/register-sw.ts'
+import { registerServiceWorker } from '#lib/platform/register-sw.ts'
 
 export const ssr = false
 export const prerender = false

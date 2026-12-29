@@ -30,13 +30,13 @@
 			{
 				label: m.settings(),
 				action: () => {
-					goto(resolve('/settings'))
+					void goto(resolve('/(app)/settings'))
 				},
 			},
 			{
 				label: m.about(),
 				action: () => {
-					goto(resolve('/about'))
+					void goto(resolve('/(app)/about'))
 				},
 			},
 			{
@@ -69,6 +69,7 @@
 		type="text"
 		name="search"
 		placeholder={`${m.librarySearch()} ${name.toLowerCase()}`}
+		aria-label={`${m.librarySearch()} ${name.toLowerCase()}`}
 		class="h-12 min-w-0 flex-1 rounded-xl bg-transparent pl-3 text-body-md placeholder:text-onSurface/54 focus:outline-none focus-visible:outline-none"
 		oninput={(e) => searchHandler(e as unknown as InputEvent)}
 	>

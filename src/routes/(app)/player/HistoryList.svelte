@@ -3,8 +3,8 @@
 	import Icon from '#lib/components/icon/Icon.svelte'
 	import TracksListContainer from '#lib/components/tracks/TracksListContainer.svelte'
 	import { createTrackRowsSource, trackIdRows } from '#lib/components/tracks/track-rows.svelte.ts'
+	import type { PlayHistoryEntry } from '#lib/db/entities.ts'
 	import { dbRemoveFromPlayHistory } from '#lib/library/play-history-actions.ts'
-	import type { PlayHistoryEntry } from '#lib/library/types.ts'
 	import EmptyListMessage from './EmptyListMessage.svelte'
 
 	interface Props {
@@ -13,7 +13,9 @@
 
 	const { items }: Props = $props()
 	const player = usePlayer()
-	const localTrackIds = $derived(items.filter((item) => item.trackId > 0).map((item) => item.trackId))
+	const localTrackIds = $derived(
+		items.filter((item) => item.trackId > 0).map((item) => item.trackId),
+	)
 	const externalItems = $derived(items.filter((item) => item.snapshot !== undefined))
 
 	// Local tracks continue using the normal track list. External tracks render
@@ -24,16 +26,21 @@
 	})
 
 	const playExternal = (entry: PlayHistoryEntry) => {
-		const track = entry.snapshot
-		if (!track?.youtubeVideoId) return
-		player.playYouTubeTrack({
-			videoId: track.youtubeVideoId,
-			name: track.name,
-			artist: track.artist,
-			album: track.album,
-			artwork: track.artworkUrl,
-			duration: track.duration / 1000,
-			genre: 'Music',
+		const { snapshot } = entry
+		const videoId = snapshot?.youtubeVideoId
+		if (!videoId) {
+			return
+		}
+
+		player.playDiscoverySong({
+			trackId: videoId,
+			videoId,
+			title: snapshot.name,
+			artist: snapshot.artist,
+			album: snapshot.album,
+			artwork: snapshot.artworkUrl,
+			duration: snapshot.duration,
+			isExplicit: false,
 		})
 	}
 </script>
@@ -45,18 +52,42 @@
 		{#each externalItems as entry (entry.id)}
 			{#if entry.snapshot}
 				<div class="flex items-center gap-3 rounded-2xl px-2 py-2 hover:bg-surfaceContainerLow">
-					<img src={entry.snapshot.artworkUrl} alt="" class="size-14 rounded-xl bg-surfaceContainerHigh object-cover" />
+					<img
+						src={entry.snapshot.artworkUrl}
+						alt=""
+						class="size-14 rounded-xl bg-surfaceContainerHigh object-cover"
+					>
 					<div class="min-w-0 flex-1">
-						<div class="truncate text-body-md font-medium text-onSurface">{entry.snapshot.name}</div>
-						<div class="truncate text-body-sm text-onSurfaceVariant">{entry.snapshot.artist} · {entry.snapshot.album}</div>
-						<div class="text-label-sm text-onSurfaceVariant">{entry.snapshot.source === 'youtube' ? 'YouTube Music' : 'Stream'} · {new Date(entry.playedAt).toLocaleString()}</div>
+						<div class="truncate text-body-md font-medium text-onSurface">
+							{entry.snapshot.name}
+						</div>
+						<div class="truncate text-body-sm text-onSurfaceVariant">
+							{entry.snapshot.artist}
+							· {entry.snapshot.album}
+						</div>
+						<div class="text-label-sm text-onSurfaceVariant">
+							{#if entry.snapshot.source === 'youtube'}
+								YouTube Music ·
+							{/if}
+							{new Date(entry.playedAt).toLocaleString()}
+						</div>
 					</div>
 					{#if entry.snapshot.youtubeVideoId}
-						<Button kind="toned-low" class="size-10 !min-w-10 !rounded-full !p-0" ariaLabel="Play again" onclick={() => playExternal(entry)}>
+						<Button
+							kind="toned-low"
+							class="size-10 !min-w-10 !rounded-full !p-0"
+							ariaLabel={m.playerPlayAgain()}
+							onclick={() => playExternal(entry)}
+						>
 							<Icon type="play" class="size-5" />
 						</Button>
 					{/if}
-					<Button kind="flat" class="size-10 !min-w-10 !rounded-full !p-0" ariaLabel="Remove from history" onclick={() => void dbRemoveFromPlayHistory(entry.trackId)}>
+					<Button
+						kind="flat"
+						class="size-10 !min-w-10 !rounded-full !p-0"
+						ariaLabel={m.playerRemoveFromHistory()}
+						onclick={() => void dbRemoveFromPlayHistory(entry.trackId)}
+					>
 						<Icon type="close" class="size-5" />
 					</Button>
 				</div>

@@ -1,18 +1,18 @@
 import type { IDBPObjectStore } from 'idb'
 import { type AppDB, getDatabase } from '#lib/db/database.ts'
+import type { Playlist, PlaylistEntry, PlaylistSource } from '#lib/db/entities.ts'
+import { FAVORITE_PLAYLIST_ID } from '#lib/db/entities.ts'
 import { type DatabaseChangeDetails, dispatchDatabaseChangedEvent } from '#lib/db/events.ts'
 import { keyRangePrefix } from '#lib/db/key-range.ts'
-import { createUIAction } from '#lib/helpers/ui-action.ts'
 import { truncate } from '#lib/helpers/utils/text.ts'
-import type { Playlist, PlaylistEntry } from '#lib/library/types.ts'
-import { FAVORITE_PLAYLIST_ID } from './types.ts'
+import { createUIAction } from './ui-action.ts'
 
-export { FAVORITE_PLAYLIST_ID } from './types.ts'
+export { FAVORITE_PLAYLIST_ID } from '#lib/db/entities.ts'
 
 export const dbCreatePlaylist = async (
 	name: string,
 	description: string,
-	createdAt = Date.now(),
+	source?: PlaylistSource,
 ): Promise<number> => {
 	const db = await getDatabase()
 
@@ -20,7 +20,8 @@ export const dbCreatePlaylist = async (
 		name,
 		description,
 		uuid: crypto.randomUUID(),
-		createdAt,
+		createdAt: Date.now(),
+		...(source ? { source } : {}),
 	}
 
 	const id = await db.add('playlists', newPlaylist as Playlist)
@@ -71,6 +72,7 @@ const dbUpdatePlaylist = async (options: UpdatePlaylistOptions): Promise<void> =
 	}
 
 	await tx.store.put(updatedPlaylist)
+	await tx.done
 
 	dispatchDatabaseChangedEvent({
 		operation: 'update',
@@ -153,7 +155,9 @@ export const dbAddTracksToPlaylistsWithTx = async (
 		for (const playlistId of new Set(options.playlistIds)) {
 			const addedAt = Date.now()
 			const existing = await playlistTrackIndex.get([playlistId, trackId])
-			if (existing) continue
+			if (existing) {
+				continue
+			}
 
 			const playlistEntry: Omit<PlaylistEntry, 'id'> = {
 				playlistId,
@@ -232,6 +236,8 @@ export const dbBatchModifyPlaylistsSelection = async (
 		})
 		allChanges.push(...changes)
 	}
+
+	await store.transaction.done
 
 	dispatchDatabaseChangedEvent(allChanges)
 

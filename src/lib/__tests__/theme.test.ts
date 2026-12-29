@@ -22,6 +22,8 @@ const SNAPSHOT_SEEDS = [
 	'#ff6d00',
 ] as const
 
+const HEX_COLOR = /^#[\da-f]{6}$/i
+
 const PALETTES = SNAPSHOT_SEEDS.map((seed) => ({
 	seed,
 	entries: getThemePaletteRgbEntries(argbFromHex(seed)),
@@ -29,12 +31,9 @@ const PALETTES = SNAPSHOT_SEEDS.map((seed) => ({
 
 describe('theme palette generation', () => {
 	it.each(PALETTES)('generates a stable palette for $seed', ({ seed, entries }) => {
-		expect(getThemePaletteRgbEntries(argbFromHex(seed))).toEqual(entries)
-		expect(entries).toHaveLength(PALETTE_TOKENS_KEYS.length)
-		expect(entries.map(([, hex]) => hex)).toEqual(
-			expect.arrayContaining([expect.stringMatching(/^#[\da-f]{6}$/i)]),
-		)
-		expect(entries.every(([, hex]) => /^#[\da-f]{6}$/i.test(hex))).toBe(true)
+		expect(entries.map(([key]) => key)).toEqual(PALETTE_TOKENS_KEYS)
+		expect(entries.every(([, hex]) => HEX_COLOR.test(hex))).toBe(true)
+		expect(Object.fromEntries(entries)).toMatchSnapshot(seed)
 	})
 })
 

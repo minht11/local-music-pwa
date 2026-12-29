@@ -1,7 +1,10 @@
 import { redirect } from '@sveltejs/kit'
 import { innerWidth } from 'svelte/reactivity/window'
+import { resolve } from '$app/paths'
 import type { RouteId } from '$app/types'
 import type { LayoutMode } from '#lib/components/ListDetailsLayout.svelte'
+import { defineViewTransitionMatcher } from '#lib/components/view-transitions.svelte.ts'
+import { FAVORITE_PLAYLIST_ID, type LibraryStoreName } from '#lib/db/entities.ts'
 import { foldForSearch } from '#lib/helpers/utils/text.ts'
 import { getLibraryItemIds } from '#lib/library/get/ids.ts'
 import {
@@ -9,9 +12,7 @@ import {
 	type PageQueryResult,
 } from '#lib/library/get/ids-queries.ts'
 import { createTracksCountPageQuery } from '#lib/library/tracks-queries.ts'
-import { FAVORITE_PLAYLIST_ID, type LibraryStoreName } from '#lib/library/types.ts'
 import { getPersistedLibrarySplitLayoutEnabled } from '#lib/stores/main/store.svelte.ts'
-import { defineViewTransitionMatcher } from '#lib/view-transitions.svelte.ts'
 import type { LayoutLoad } from './$types.ts'
 import { configsMap, type LibraryRouteConfig, type LibrarySearchFn } from './config.ts'
 import { LibraryStore } from './store.svelte.ts'
@@ -78,7 +79,7 @@ type LoadResult = LoadDataResult<LibraryStoreName> & {
 export const load: LayoutLoad = async (event): Promise<LoadResult> => {
 	const { slug } = event.params
 	if (!slug) {
-		redirect(303, '/library/tracks')
+		redirect(303, resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' }))
 	}
 
 	const data = await loadData(slug)

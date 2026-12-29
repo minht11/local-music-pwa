@@ -4,10 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { Resvg } from '@resvg/resvg-js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const renderedIcon = resolve(
-	root,
-	'ios icons/music.icon/icon/Default/icon-1024.png',
-)
+const renderedIcon = resolve(root, 'ios icons/music.icon/icon/Default/icon-1024.png')
 const output = resolve(root, 'src-tauri/icons')
 const webOutput = resolve(root, 'static/icons')
 
@@ -29,7 +26,9 @@ const pngs = new Map()
 for (const size of sizes) {
 	const png = new Resvg(artwork, {
 		fitTo: { mode: 'width', value: size },
-	}).render().asPng()
+	})
+		.render()
+		.asPng()
 	pngs.set(size, png)
 
 	if ([32, 128, 256, 512, 1024].includes(size)) {
@@ -43,8 +42,13 @@ await writeFile(resolve(webOutput, 'adi-music-192.png'), pngs.get(192))
 await writeFile(resolve(webOutput, 'adi-music-512.png'), pngs.get(512))
 
 const icnsTypes = new Map([
-	[16, 'icp4'], [32, 'icp5'], [64, 'icp6'], [128, 'ic07'],
-	[256, 'ic08'], [512, 'ic09'], [1024, 'ic10'],
+	[16, 'icp4'],
+	[32, 'icp5'],
+	[64, 'icp6'],
+	[128, 'ic07'],
+	[256, 'ic08'],
+	[512, 'ic09'],
+	[1024, 'ic10'],
 ])
 const chunks = []
 for (const [size, type] of icnsTypes) {

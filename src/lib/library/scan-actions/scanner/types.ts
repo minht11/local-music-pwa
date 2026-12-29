@@ -1,4 +1,4 @@
-import type { FileEntity } from '#lib/helpers/file-system.ts'
+import type { FileEntity } from '#lib/platform/file-system.ts'
 
 export interface TracksScanResult {
 	/** Count of many tracks were newly added */
@@ -9,10 +9,10 @@ export interface TracksScanResult {
 	total: number
 }
 
-export interface TracksScanMessage {
-	finished: boolean
-	count: TracksScanResult
-}
+export type TracksScanMessage =
+	| { status: 'progress'; count: TracksScanResult }
+	| { status: 'finished'; count: TracksScanResult }
+	| { status: 'failed'; reason: string }
 
 /** @public */
 export type TracksScanOptions =

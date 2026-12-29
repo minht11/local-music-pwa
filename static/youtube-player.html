@@ -125,7 +125,11 @@
 							player.setPlaybackRate(Number(message.rate) || 1)
 						}
 						if (message.type === 'time') {
-							send({ type: 'time', time: player.getCurrentTime(), duration: player.getDuration() })
+							send({
+								type: 'time',
+								time: player.getCurrentTime(),
+								duration: player.getDuration(),
+							})
 						}
 					} catch {
 						// The player may be tearing down while a command is in flight.

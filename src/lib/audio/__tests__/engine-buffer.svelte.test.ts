@@ -56,7 +56,7 @@ vi.mock('mediabunny', () => ({
 	},
 }))
 
-vi.mock('#lib/helpers/utils/ua.ts', () => ({
+vi.mock('#lib/platform/ua.ts', () => ({
 	isSafari: vi.fn(() => false),
 }))
 

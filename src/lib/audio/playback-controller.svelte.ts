@@ -1,5 +1,5 @@
-import type { FileLoadFailReason } from '#lib/helpers/file-resolver.ts'
 import { isAbortError } from '#lib/helpers/utils/errors.ts'
+import type { FileLoadFailReason } from '#lib/library/file-resolver.ts'
 import type { AudioGraph } from './audio-graph.svelte.ts'
 import type { AudioEngineOptions } from './engine.ts'
 import {
@@ -14,7 +14,6 @@ type AudioEngine = AudioBufferEngine | HTMLAudioEngine | YouTubeAudioEngine
 
 type TrackLoaderResult =
 	| { status: 'loaded'; file: File; codec: string; duration: number }
-	| { status: 'stream'; url: string; codec: string; duration: number }
 	| { status: 'youtube'; videoId: string; duration: number }
 	| { status: FileLoadFailReason }
 
@@ -100,6 +99,7 @@ export class PlaybackController {
 	#current: Readonly<EngineState> = $state.raw(idle())
 	#next: Readonly<EngineState> = $state.raw(idle())
 
+	#volume = 100
 	#playbackRate = 1
 	#preservePitch = true
 
@@ -283,20 +283,23 @@ export class PlaybackController {
 			const result = await this.#options.trackLoader(trackId, options.reason)
 			signal.throwIfAborted()
 
-			if (result.status !== 'loaded' && result.status !== 'stream' && result.status !== 'youtube') {
+			if (result.status !== 'loaded' && result.status !== 'youtube') {
 				return { status: 'failed', reason: result.status }
 			}
 
 			if (result.status === 'youtube') {
-				const engine = await createYouTubeAudioEngine(result.videoId, signal, result.duration)
+				const engine = await createYouTubeAudioEngine(
+					result.videoId,
+					signal,
+					result.duration,
+				)
 				signal.throwIfAborted()
 				return { status: 'loaded', engine }
 			}
 
 			const engineOptions: AudioEngineOptions = {
 				audioGraph: this.#graph,
-				blob: result.status === 'loaded' ? result.file : new Blob(),
-				src: result.status === 'stream' ? result.url : undefined,
+				blob: result.file,
 				signal,
 				playbackRate: this.#playbackRate,
 				preservePitch: this.#preservePitch,
@@ -305,9 +308,7 @@ export class PlaybackController {
 			}
 
 			let engine: AudioEngine
-			if (result.status === 'stream') {
-				engine = await createHTMLAudioEngine(engineOptions)
-			} else if (await this.#canUseBufferEngine(result.codec)) {
+			if (await this.#canUseBufferEngine(result.codec)) {
 				engine = await createAudioBufferEngine(engineOptions)
 			} else if (mustBeGapless) {
 				return { status: 'failed', reason: 'error' }
@@ -329,8 +330,16 @@ export class PlaybackController {
 		}
 	}
 
+	/** @param volume From 0 to 100. */
 	setVolume(volume: number): void {
-		if (this.#current.status === 'ready') this.#current.engine.setVolume?.(volume)
+		this.#volume = volume
+		this.#applyVolume(this.#current)
+	}
+
+	#applyVolume(state: Readonly<EngineState>): void {
+		if (state.status === 'ready' && 'setVolume' in state.engine) {
+			state.engine.setVolume(this.#volume)
+		}
 	}
 
 	setPlaybackRate(rate: number, preservePitch: boolean): void {
@@ -348,6 +357,7 @@ export class PlaybackController {
 		engine.onError = () => this.#options.onError('error')
 		this.#current = readyState
 		this.duration = engine.duration
+		this.#applyVolume(readyState)
 
 		if (this.playing) {
 			void engine.play().catch(() => {

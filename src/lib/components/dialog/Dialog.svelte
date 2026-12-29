@@ -251,7 +251,12 @@
 			but keep it inside window bounds
 		*/
 		max-width: initial !important;
-		max-height: calc(100dvh - var(--safe-area-inset-top) - var(--safe-area-max-inset-bottom) - --spacing(8)) !important;
+		max-height: calc(
+			100dvh -
+			var(--safe-area-inset-top) -
+			var(--safe-area-max-inset-bottom) -
+			--spacing(8)
+		) !important;
 		width: clamp(
 			--spacing(70),
 			var(--dialog-width, --spacing(100)),
@@ -262,7 +267,7 @@
 		overscroll-behavior: contain;
 	}
 
-	dialog > [data-dialog-content] {
+	dialog :global([data-dialog-content]) {
 		min-height: 0;
 		max-height: 100%;
 		overflow-y: auto;

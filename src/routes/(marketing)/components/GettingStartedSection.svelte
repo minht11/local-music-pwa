@@ -56,7 +56,7 @@
 
 		<Button
 			as="a"
-			href={resolve('/library/tracks')}
+			href={resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' })}
 			kind="filled"
 			class="marketing-scroll-enter-soft mt-10 w-full sm:w-60"
 		>

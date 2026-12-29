@@ -16,7 +16,9 @@ export const getYouTubeMetadata = (): YouTubeMetadata | undefined => latest
 
 export const publishYouTubeMetadata = (metadata: YouTubeMetadata): void => {
 	latest = metadata
-	for (const listener of listeners) listener()
+	for (const listener of listeners) {
+		listener()
+	}
 }
 
 export const onYouTubeMetadata = (listener: () => void): (() => void) => {

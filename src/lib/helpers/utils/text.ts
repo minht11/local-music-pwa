@@ -1,5 +1,3 @@
-import { type StringOrUnknownItem, UNKNOWN_ITEM } from '#lib/library/types.ts'
-
 export const truncate = (text: string, length: number): string => {
 	if (text.length <= length) {
 		return text
@@ -17,12 +15,6 @@ export const foldForSearch = (text: string): string =>
 		.normalize('NFKD')
 		.replace(/\p{M}+/gu, '')
 		.toLowerCase()
-
-export const formatArtists = (artists: readonly StringOrUnknownItem[]): string =>
-	artists.filter((artist) => artist !== UNKNOWN_ITEM).join(', ')
-
-export const formatNameOrUnknown = (name: StringOrUnknownItem, fallback = m.unknown()): string =>
-	name === UNKNOWN_ITEM ? fallback : name
 
 export const getItemLanguage = (language: string | undefined): string | undefined => {
 	if (!language) {

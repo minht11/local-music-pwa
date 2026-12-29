@@ -4,6 +4,11 @@ dedupePeers: true
 
 blockExoticSubdeps: true
 
+# Patched versions of transitive dependencies with known vulnerabilities.
+overrides:
+  ws: '>=8.23.0'
+  zod: '>=4.6.6'
+
 allowBuilds:
   '@biomejs/biome': false
   '@tailwindcss/oxide': false

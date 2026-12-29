@@ -7,6 +7,10 @@ import { localeFromId, localeModuleId } from '../locale-modules.ts'
 import type { MessageCompiler } from '../message-compiler.ts'
 import { emitRuntimeModule } from '../runtime.ts'
 
+// Vitest's module runner treats ids starting with `/` as file paths, which is not a valid
+// file URL on Windows, so tests get a virtual (`\0`-prefixed) id instead.
+const TEST_LOCALE_MODULE_ID = '\0i18n-test-locale'
+
 /** @public */
 export interface I18nCompilerContext {
 	inputDir: string
@@ -63,10 +67,11 @@ export const i18nCompilerPlugin = (ctx: I18nCompilerContext): Plugin => {
 				const isSSR = this.environment.config.consumer === 'server'
 
 				// SSR/prerender doesn't switch locales at runtime
-				if (
-					(id === MESSAGES_MODULE_ID && isSSR) ||
-					this.environment.config.mode === 'test'
-				) {
+				if (this.environment.config.mode === 'test') {
+					return TEST_LOCALE_MODULE_ID
+				}
+
+				if (id === MESSAGES_MODULE_ID && isSSR) {
 					return localeModuleId(baseLocale)
 				}
 
@@ -84,11 +89,11 @@ export const i18nCompilerPlugin = (ctx: I18nCompilerContext): Plugin => {
 		load: {
 			filter: {
 				id: {
-					include: prefixRegex(LOCALE_MODULE_ID),
+					include: [prefixRegex(LOCALE_MODULE_ID), exactRegex(TEST_LOCALE_MODULE_ID)],
 				},
 			},
 			handler(id) {
-				const locale = localeFromId(id)
+				const locale = id === TEST_LOCALE_MODULE_ID ? baseLocale : localeFromId(id)
 				const content = compiler.getContent(locale)
 				invariant(content, `No compiled messages for locale id "${id}"`)
 

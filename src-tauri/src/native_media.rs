@@ -13,17 +13,45 @@ use souvlaki::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
+/// What the operating system currently shows, apart from the playback position.
+#[derive(Clone, PartialEq)]
+struct ShownMetadata {
+    title: String,
+    artist: String,
+    album: Option<String>,
+    cover_url: Option<String>,
+    duration: Duration,
+}
+
+struct Session {
+    controls: Option<MediaControls>,
+    shown: Option<ShownMetadata>,
+}
+
+const UNAVAILABLE: &str = "Native media controls are unavailable.";
+
 pub struct NativeMediaSession {
-    controls: Mutex<Option<MediaControls>>,
+    session: Mutex<Session>,
+    /// Cover of the latest update, which later updates of the same song refer to.
+    cover_url: Mutex<Option<String>>,
     generation: AtomicU64,
 }
 
 impl NativeMediaSession {
     pub fn new(app: &AppHandle) -> Self {
+        // Covers are only needed while the app runs. Nothing uses the folder yet.
+        if let Some(cache_dir) = cover_cache_dir(app) {
+            let _ = std::fs::remove_dir_all(cache_dir);
+        }
         Self {
-            controls: Mutex::new(create_controls(app)),
+            session: Mutex::new(Session { controls: create_controls(app), shown: None }),
+            cover_url: Mutex::new(None),
             generation: AtomicU64::new(0),
         }
+    }
+
+    fn is_outdated(&self, generation: u64) -> bool {
+        self.generation.load(Ordering::Acquire) != generation
     }
 
     fn accept_generation(&self, generation: u64) -> bool {
@@ -45,12 +73,16 @@ impl NativeMediaSession {
     }
 }
 
+fn cover_cache_dir(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_cache_dir().ok()?.join("media-session"))
+}
+
 fn create_controls(app: &AppHandle) -> Option<MediaControls> {
     #[cfg(target_os = "windows")]
     let hwnd = app
         .get_webview_window("main")
         .and_then(|window| window.hwnd().ok())
-        .map(|handle| handle.0 as *mut std::ffi::c_void);
+        .map(|handle| handle.0);
 
     #[cfg(not(target_os = "windows"))]
     let hwnd = None;
@@ -112,6 +144,9 @@ pub struct NativeMediaPayload {
     artwork_data: Option<String>,
     artwork_mime_type: Option<String>,
     artwork_url: Option<String>,
+    /// The cover is the same as in the previous update and was therefore not sent.
+    #[serde(default)]
+    keep_artwork: bool,
     generation: u64,
 }
 
@@ -133,7 +168,9 @@ pub async fn native_media_update(
         return Ok(());
     }
 
-    let cover_url = if let Some(encoded) = payload.artwork_data.as_deref() {
+    let cover_url = if payload.keep_artwork {
+        state.cover_url.lock().map_err(|_| UNAVAILABLE.to_string())?.clone()
+    } else if let Some(encoded) = payload.artwork_data.as_deref() {
         let decoded = BASE64
             .decode(encoded)
             .map_err(|_| "The album artwork data was invalid.".to_string())?;
@@ -147,11 +184,8 @@ pub async fn native_media_update(
             Some("image/gif") => "gif",
             _ => "jpg",
         };
-        let cache_dir = app
-            .path()
-            .app_cache_dir()
-            .map_err(|error| format!("Could not locate the media artwork cache: {error}"))?
-            .join("media-session");
+        let cache_dir = cover_cache_dir(&app)
+            .ok_or_else(|| "Could not locate the media artwork cache.".to_string())?;
         tokio::fs::create_dir_all(&cache_dir)
             .await
             .map_err(|error| format!("Could not create the media artwork cache: {error}"))?;
@@ -202,12 +236,17 @@ pub async fn native_media_update(
             .map(str::to_string)
     };
 
-    let mut controls = state
-        .controls
-        .lock()
-        .map_err(|_| "Native media controls are unavailable.".to_string())?;
+    let mut session = state.session.lock().map_err(|_| UNAVAILABLE.to_string())?;
+    // Saving the cover takes time, a newer song can have been published meanwhile.
+    if state.is_outdated(payload.generation) {
+        return Ok(());
+    }
+    *state.cover_url.lock().map_err(|_| UNAVAILABLE.to_string())? = cover_url.clone();
+
+    let Session { controls, shown } = &mut *session;
     if controls.is_none() {
         *controls = create_controls(&app);
+        *shown = None;
     }
     let controls = controls
         .as_mut()
@@ -215,15 +254,26 @@ pub async fn native_media_update(
 
     let duration = safe_duration(payload.duration_seconds);
     let position = safe_duration(payload.position_seconds).min(duration);
-    controls
-        .set_metadata(MediaMetadata {
-            title: Some(payload.title.trim()),
-            artist: Some(payload.artist.trim()),
-            album: payload.album.as_deref().filter(|value| !value.trim().is_empty()),
-            cover_url: cover_url.as_deref(),
-            duration: if duration.is_zero() { None } else { Some(duration) },
-        })
-        .map_err(|error| format!("Could not update native media metadata: {error}"))?;
+    let metadata = ShownMetadata {
+        title: payload.title.trim().to_string(),
+        artist: payload.artist.trim().to_string(),
+        album: payload.album.filter(|value| !value.trim().is_empty()),
+        cover_url,
+        duration,
+    };
+    // Setting it again makes the system reload the cover, although only the position changed.
+    if shown.as_ref() != Some(&metadata) {
+        controls
+            .set_metadata(MediaMetadata {
+                title: Some(&metadata.title),
+                artist: Some(&metadata.artist),
+                album: metadata.album.as_deref(),
+                cover_url: metadata.cover_url.as_deref(),
+                duration: if duration.is_zero() { None } else { Some(duration) },
+            })
+            .map_err(|error| format!("Could not update native media metadata: {error}"))?;
+        *shown = Some(metadata);
+    }
 
     let progress = if duration.is_zero() {
         None
@@ -250,11 +300,9 @@ pub fn native_media_clear(
     if !state.accept_generation(generation) {
         return Ok(());
     }
-    let mut controls = state
-        .controls
-        .lock()
-        .map_err(|_| "Native media controls are unavailable.".to_string())?;
-    if let Some(controls) = controls.as_mut() {
+    let mut session = state.session.lock().map_err(|_| UNAVAILABLE.to_string())?;
+    session.shown = None;
+    if let Some(controls) = session.controls.as_mut() {
         // macOS can retain the previous Now Playing title unless metadata is cleared too.
         #[cfg(target_os = "macos")]
         controls

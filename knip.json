@@ -6,8 +6,9 @@
 		"src/params.ts",
 		"src/routes/**/*",
 		"src/lib/stores/**/*",
+		"src/lib/components/global-dialogs/use-store.ts",
 		".generated/types/auto-imports.d.ts",
-		"src-tauri/src/youtube_media.js"
+		"src-tauri/src/youtube-media.js"
 	],
 	"project": ["**/*", "!static/supported-browser-check.js"],
 	"ignoreExportsUsedInFile": {

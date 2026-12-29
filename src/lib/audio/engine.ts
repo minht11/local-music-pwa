@@ -5,7 +5,6 @@ export const CURRENT_TIME_UPDATE_TIMEOUT_MS = 250
 export interface AudioEngineOptions {
 	audioGraph: AudioGraph
 	blob: Blob
-	src?: string
 	signal: AbortSignal
 	scheduleAt?: number
 	duration: number
@@ -35,6 +34,7 @@ export interface AudioEngineImpl {
 	 */
 	seek: (time: number) => void
 	setPlaybackRate: (rate: number, preservePitch: boolean) => void
+	/** Only for engines that play outside of the audio graph, which owns the volume otherwise. */
 	setVolume?: (volume: number) => void
 
 	onEnded: (() => void) | null

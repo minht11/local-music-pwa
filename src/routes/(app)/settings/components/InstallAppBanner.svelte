@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Button from '#lib/components/Button.svelte'
-	import { isMobile } from '#lib/helpers/utils/ua.ts'
+	import { isMobile } from '#lib/platform/ua.ts'
 
 	interface Props {
 		class: ClassValue

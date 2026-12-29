@@ -2,7 +2,11 @@
 
 ## Project Overview
 
-**Adi Music** is a privacy-first local music PWA that runs entirely in the browser — no data leaves the device.
+**Adi Music** is a privacy-first local music PWA that runs in the browser, plus a Tauri desktop app that adds online discovery. Music files never leave the device. These features do send data elsewhere, keep the list and the wording in the app truthful:
+
+- Lyrics (`lyrics.adi.rest`): title, artist, album and duration of the playing track
+- Animated artwork (`artwork.m8tec.top`): artist, album and title, **off by default**
+- Desktop only: YouTube Music, iTunes (search and metadata), Discord Rich Presence
 
 - **Client-only SPA** — `adapter-static` with `ssr = false` and `prerender = false` (`src/routes/+layout.ts`); nothing renders on a server
 - Local playback via File System Access API (Files API fallback), metadata in IndexedDB, scanning in a Web Worker
@@ -14,17 +18,30 @@
 
 ```
 src/
-├── routes/            # (app) main app, (marketing) landing page, (assets) dynamic assets
-├── lib/
-│   ├── components/    # Reusable UI components
-│   ├── audio/         # Web Audio playback engine (mediabunny, gapless, EQ)
-│   ├── stores/        # Global state (main, player, dialogs)
-│   ├── db/            # IndexedDB setup, change events, reactive queries
-│   ├── library/       # Library operations (scanning, playlists, queries)
-│   ├── helpers/       # Utility functions
-│   └── attachments/   # Svelte element attachments (ripple, tooltip)
-tests/                 # Vitest with fake-indexeddb; clearDatabaseStores in tests/shared.ts
+├── routes/              # (app) main app, (marketing) landing page, (assets) dynamic assets
+└── lib/                 # Listed from the lowest layer to the highest
+    ├── helpers/         # Utilities that know nothing about the app
+    ├── platform/        # Browser, service worker and desktop (Tauri) APIs
+    ├── notifications/   # Snackbar
+    ├── attachments/     # Svelte element attachments (ripple, tooltip)
+    ├── server/          # Code for the prerendered assets
+    ├── db/              # IndexedDB setup, entities, change events, reactive queries
+    ├── library/         # Library operations (scanning, playlists, artwork, queries)
+    ├── audio/           # Playback engines (Web Audio, HTML audio, YouTube)
+    ├── discovery/       # Online songs: search, metadata, lyrics, downloads, playlist import
+    ├── stores/          # MainStore (settings, theme) and PlayerStore (playback)
+    └── components/      # UI, including dialogs and menus
+src-tauri/src/           # Desktop backend, see DESKTOP.md
 ```
+
+### Layers
+
+A module may import its own folder and lower layers only. `scripts/check-architecture.ts` holds the exact layers and fails CI on a violation; type imports and auto-imported utilities count too. When a lower layer needs something from a higher one, move the shared part down or pass it in as an argument.
+
+- Durations are **milliseconds** in `DiscoverySong` and **seconds** everywhere else (tracks, player, lyrics). Convert only in `#lib/discovery/song.ts` and where a song is saved.
+- `invokeDesktop` is called from `platform/`, `discovery/innertube.ts` and the YouTube engine only.
+
+Tests live in `__tests__/` next to the code. They use Vitest with fake-indexeddb; `clearDatabaseStores` is in `#lib/db/test-helpers.ts`.
 
 ## Design System & Styling
 
@@ -58,7 +75,7 @@ Browse `src/lib/components/` — names are self-describing. Non-obvious conventi
 
 ## State Management
 
-Context-based stores built on runes, in `src/lib/stores/`: `MainStore` (settings, theme), `PlayerStore` (playback), `DialogsStore`. Read the store classes for their APIs.
+Context-based stores built on runes: `MainStore` (settings, theme) and `PlayerStore` (playback) in `src/lib/stores/`, `DialogsStore` in `src/lib/components/global-dialogs/`. Read the store classes for their APIs.
 
 The player/queue split worth knowing before touching playback:
 
@@ -69,7 +86,7 @@ Stores self-persist via the `persist()` helper inside their constructors (localS
 
 ## Database Layer
 
-IndexedDB via `idb`, with change events (`#lib/db/events.ts`) driving reactive queries (`#lib/db/query/`). Entity interfaces and special constants (`FAVORITE_PLAYLIST_ID`, `UNKNOWN_ITEM` sentinel for unknown artist/album/year, `LEGACY_NO_NATIVE_DIRECTORY`) live in `#lib/library/types.ts` — read them there.
+IndexedDB via `idb`, with change events (`#lib/db/events.ts`) driving reactive queries (`#lib/db/query/`). Entity interfaces and special constants (`FAVORITE_PLAYLIST_ID`, `UNKNOWN_ITEM` sentinel for unknown artist/album/year, `LEGACY_NO_NATIVE_DIRECTORY`) live in `#lib/db/entities.ts` — read them there.
 
 - **Every DB write must dispatch `dispatchDatabaseChangedEvent`** (`#lib/db/events.ts`) — it is what updates reactive queries, other tabs, and the player queue. Writing to `idb` without it silently leaves the UI stale.
 - Route data: queries are created in `+page.ts` / `+layout.ts` loaders and the component must call `initPageQueries(() => data)` before reading their `.value`.
@@ -85,6 +102,7 @@ pnpm run i18n-check   # Validate translations in messages/*.json
 pnpm run type-check   # Type checking
 pnpm run biome-check  # Linting (biome-fix to auto-fix)
 pnpm run knip         # Find unused files/exports/deps
+pnpm run architecture-check # Imports respect the layers
 pnpm run test         # Run tests
 ```
 

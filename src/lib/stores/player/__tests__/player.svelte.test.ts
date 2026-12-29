@@ -107,6 +107,7 @@ vi.mock('#lib/db/events.ts', () => ({
 
 interface QueryTrack {
 	id: number
+	uuid: string
 	name: string
 	duration: number
 }
@@ -142,11 +143,11 @@ vi.mock('#lib/helpers/persist.svelte.ts', () => ({
 	persist: vi.fn(),
 }))
 
-vi.mock('#lib/helpers/create-managed-artwork.svelte.ts', () => ({
+vi.mock('#lib/library/artwork/managed-artwork.svelte.ts', () => ({
 	createManagedArtwork: () => () => undefined,
 }))
 
-vi.mock('#lib/helpers/file-resolver.ts', () => ({
+vi.mock('#lib/library/file-resolver.ts', () => ({
 	resolveTrackFile: vi.fn(() =>
 		Promise.resolve({ status: 'loaded', file: new File([''], 'track.mp3') }),
 	),
@@ -164,7 +165,7 @@ vi.mock('#lib/library/get/value.ts', () => ({
 }))
 
 const seedTrack = (id: number) => {
-	queryTracks.set(id, { id, name: `Track ${id}`, duration: 180 })
+	queryTracks.set(id, { id, uuid: `uuid-${id}`, name: `Track ${id}`, duration: 180 })
 }
 
 const dispatchTrackDeletes = (keys: readonly number[]) => {
@@ -423,7 +424,7 @@ describe('PlayerStore', () => {
 
 			expect(player.queue.current).toMatchObject({ layer: 'manual', trackId: 8 })
 			expect(ctrl.play).toHaveBeenCalledWith(8, { fromBeginning: true })
-			expect(mockHistory.begin).toHaveBeenCalledWith(8)
+			expect(mockHistory.begin).toHaveBeenCalledWith(8, undefined)
 		})
 
 		it('advances to the source successor rather than restarting the return point', () => {
@@ -441,7 +442,7 @@ describe('PlayerStore', () => {
 
 			expect(player.queue.current).toMatchObject({ layer: 'source', trackId: 2 })
 			expect(ctrl.play).toHaveBeenCalledWith(2, { fromBeginning: true })
-			expect(mockHistory.begin).toHaveBeenCalledWith(2)
+			expect(mockHistory.begin).toHaveBeenCalledWith(2, undefined)
 		})
 
 		it('advances to the source successor when the manual and source return tracks share an id', () => {
@@ -753,7 +754,7 @@ describe('PlayerStore', () => {
 			expect(player.queue.current).toMatchObject({ layer: 'source', trackId: 1 })
 			expect(ctrl.play).toHaveBeenCalledWith(1, { gapless: true, fromBeginning: true })
 			expect(mockHistory.complete).toHaveBeenCalledOnce()
-			expect(mockHistory.begin).toHaveBeenCalledWith(1)
+			expect(mockHistory.begin).toHaveBeenCalledWith(1, undefined)
 		})
 
 		it('pauses when pauseAfterTrackWhenRepeatIsOff is true and repeat is none', () => {
@@ -788,7 +789,7 @@ describe('PlayerStore', () => {
 			flushSync()
 
 			expect(mockHistory.begin).toHaveBeenCalledOnce()
-			expect(mockHistory.begin).toHaveBeenCalledWith(7)
+			expect(mockHistory.begin).toHaveBeenCalledWith(7, undefined)
 		})
 
 		it('calls history.begin again with the new id when the active track changes', () => {
@@ -803,7 +804,7 @@ describe('PlayerStore', () => {
 			player.playQueueEntry(entryId)
 			flushSync()
 
-			expect(mockHistory.begin).toHaveBeenCalledWith(2)
+			expect(mockHistory.begin).toHaveBeenCalledWith(2, undefined)
 		})
 
 		it('begins a new history session on every repeat-one loop', () => {
@@ -817,8 +818,8 @@ describe('PlayerStore', () => {
 
 			expect(mockHistory.complete).toHaveBeenCalledTimes(2)
 			expect(mockHistory.begin).toHaveBeenCalledTimes(2)
-			expect(mockHistory.begin).toHaveBeenNthCalledWith(1, 1)
-			expect(mockHistory.begin).toHaveBeenNthCalledWith(2, 1)
+			expect(mockHistory.begin).toHaveBeenNthCalledWith(1, 1, undefined)
+			expect(mockHistory.begin).toHaveBeenNthCalledWith(2, 1, undefined)
 		})
 
 		it('does not begin a new history session when resuming the current entry', () => {
@@ -842,7 +843,7 @@ describe('PlayerStore', () => {
 			player.playPrev()
 
 			expect(ctrl.play).toHaveBeenCalledWith(1, { fromBeginning: true })
-			expect(mockHistory.begin).toHaveBeenCalledWith(1)
+			expect(mockHistory.begin).toHaveBeenCalledWith(1, undefined)
 		})
 
 		it('calls history.update when currentTime changes', () => {
@@ -900,31 +901,31 @@ describe('PlayerStore', () => {
 	})
 })
 
-
 describe('PlayerStore Discovery queue', () => {
 	const song = (videoId: string) => ({
+		trackId: videoId,
 		videoId,
-		name: videoId,
+		title: videoId,
 		artist: 'Artist',
 		album: 'Album',
 		artwork: '',
-		duration: 100,
-		genre: 'Music',
+		duration: 100_000,
+		isExplicit: false,
 	})
 
-	it('keeps queued track data when another song is played', async () => {
-		await player.queueYouTubeTrack(song('queued'))
+	it('keeps queued track data when another song is played', () => {
+		player.queueDiscoverySong(song('queued'), 'last')
 		const queuedId = player.queue.itemAt('manual', 0)?.trackId ?? 0
 
-		player.playYouTubeTrack(song('other'))
+		player.playDiscoverySong(song('other'))
 
 		expect(player.getExternalTrack(queuedId)?.name).toBe('queued')
 	})
 
-	it('replaces old radio rows but keeps user-queued rows', async () => {
-		await player.queueYouTubeTrack(song('mine'))
-		player.playYouTubeTrack(song('first'))
-		player.playYouTubeTrack(song('second'))
+	it('replaces old radio rows but keeps user-queued rows', () => {
+		player.queueDiscoverySong(song('mine'), 'last')
+		player.playDiscoverySong(song('first'))
+		player.playDiscoverySong(song('second'))
 
 		expect(player.queue.count('manual')).toBe(1)
 	})

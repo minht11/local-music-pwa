@@ -28,7 +28,7 @@
 		},
 		{
 			title: m.aboutHomepage(),
-			href: resolve('/'),
+			href: resolve('/(marketing)'),
 			icon: 'home',
 		},
 	]
@@ -37,7 +37,7 @@
 <PlainLayout title={m.about()}>
 	<section class="m-auto flex w-full flex-col select-text sm:max-w-lg">
 		<div class="mb-10 flex flex-col items-center gap-4 text-center text-headline-md">
-			<img src={asset('/icons/adi.svg')} alt="Logo" class="size-16">
+			<img src={asset('icons/adi.svg')} alt="" class="size-16">
 			{m.appName()}
 		</div>
 

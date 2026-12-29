@@ -10,17 +10,17 @@
 	import LibraryNavigation from '#lib/components/LibraryNavigation.svelte'
 	import ListDetailsLayout from '#lib/components/ListDetailsLayout.svelte'
 	import PlaylistListContainer from '#lib/components/playlists/PlaylistListContainer.svelte'
+	import { getPlaylistMenuItems } from '#lib/components/playlists/playlist-menu-items.ts'
 	import TracksListContainer from '#lib/components/tracks/TracksListContainer.svelte'
 	import { createTrackRowsSource, trackIdRows } from '#lib/components/tracks/track-rows.svelte.ts'
 	import { initPageQueries } from '#lib/db/query/page-query.svelte.ts'
-	import { isMobile } from '#lib/helpers/utils/ua.ts'
 	import { FAVORITE_PLAYLIST_ID } from '#lib/library/playlists-actions.ts'
-	import { getPlaylistMenuItems } from '#lib/menu-actions/playlists.ts'
+	import { isMobile } from '#lib/platform/ua.ts'
 	import Search from './Search.svelte'
 </script>
 
 <script lang="ts">
-	import { isDesktopApp } from '#lib/discovery/innertube.ts'
+	import { isDesktopApp } from '#lib/platform/desktop.ts'
 
 	const { data, children } = $props()
 
@@ -73,7 +73,7 @@
 								}}
 							>
 								<Icon type="playlist" />
-								Import from YouTube Music
+								{m.youtubeImportTitle()}
 							</Button>
 						{/if}
 						<Button
@@ -92,7 +92,7 @@
 					<div class="my-auto flex flex-col items-center text-center">
 						<div class="mb-1 text-title-lg">{m.libraryEmpty()}</div>
 						{m.libraryStartByAdding()}
-						<Button as="a" href={resolve('/settings')} class="mt-4">
+						<Button as="a" href={resolve('/(app)/settings')} class="mt-4">
 							<Icon type="plus" />
 							{m.libraryImportTracks()}
 						</Button>
@@ -124,10 +124,10 @@
 									items: (playlist) => getPlaylistMenuItems(dialogs, playlist),
 								}}
 								onItemClick={({ playlist }) => {
-									const detailsViewId: RouteId = '/(app)/library/[[slug=libraryEntities]]/[uuid]'
+									const detailsViewId = '/(app)/library/[[slug=libraryEntities]]/[uuid]' satisfies RouteId
 									const shouldReplace = page.route.id === detailsViewId
 
-									void goto(resolve(`library/playlists/${playlist.uuid}`), {
+									void goto(resolve(detailsViewId, { slug: 'playlists', uuid: playlist.uuid }), {
 										replace: shouldReplace,
 									})
 								}}

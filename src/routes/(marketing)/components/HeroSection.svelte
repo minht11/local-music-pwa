@@ -18,10 +18,17 @@
 			Playlists, queue, equalizer, and playback speed — no uploads or account needed.
 		</p>
 		<div class="hero-actions mx-auto flex w-full max-w-120 flex-col gap-4 sm:flex-row lg:mx-0">
-			<Button as="a" href={resolve('/library/tracks')} kind="filled" class="min-w-0 flex-1">
+			<Button
+				as="a"
+				href={resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' })}
+				kind="filled"
+				class="min-w-0 flex-1"
+			>
 				Open Player
 			</Button>
-			<Button as="a" href="#how-it-works" kind="outlined" class="min-w-0 flex-1">How it works</Button>
+			<Button as="a" href="#how-it-works" kind="outlined" class="min-w-0 flex-1"
+				>How it works</Button
+			>
 		</div>
 		<div class="mt-4 text-body-md text-onSurfaceVariant">Free • Works offline • Open source</div>
 	</div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatArtists } from '#lib/library/format.ts'
 	import AnimatedArtwork from '../AnimatedArtwork.svelte'
 	import type { IconType } from '../icon/Icon.svelte'
 
@@ -11,7 +12,7 @@
 	const { fallbackIcon, class: className, children }: Props = $props()
 	const player = usePlayer()
 	const track = $derived(player.activeTrack)
-	const artist = $derived(track?.artists.filter((value) => value && !value.includes('unknown')).join(', '))
+	const artist = $derived(track && formatArtists(track.artists))
 </script>
 
 <AnimatedArtwork
@@ -23,7 +24,5 @@
 	fallbackIcon={fallbackIcon ?? (track ? undefined : false)}
 	class={className}
 >
-	{#if children}
-		{@render children()}
-	{/if}
+	{@render children?.()}
 </AnimatedArtwork>

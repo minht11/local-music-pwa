@@ -5,11 +5,7 @@
 	import IconButton from '#lib/components/IconButton.svelte'
 	import Icon from '#lib/components/icon/Icon.svelte'
 	import WrapTranslation from '#lib/components/WrapTranslation.svelte'
-	import {
-		getFilesFromLegacyDirectory,
-		isFileSystemAccessSupported,
-	} from '#lib/helpers/file-system.ts'
-	import { isAndroid } from '#lib/helpers/utils/ua.ts'
+	import type { Directory } from '#lib/db/entities.ts'
 	import {
 		checkNewDirectoryStatus,
 		importLegacyFiles,
@@ -18,7 +14,11 @@
 		replaceDirectories,
 		rescanDirectory,
 	} from '#lib/library/scan-actions/directories.ts'
-	import type { Directory } from '#lib/library/types.ts'
+	import {
+		getFilesFromLegacyDirectory,
+		isFileSystemAccessSupported,
+	} from '#lib/platform/file-system.ts'
+	import { isAndroid } from '#lib/platform/ua.ts'
 	import type { DirectoryWithCount } from '../+page.ts'
 
 	interface Props {

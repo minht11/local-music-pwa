@@ -243,7 +243,6 @@ source {
 }
 
 @layer base {
-
 	* {
 		scrollbar-width: thin;
 		scrollbar-color: --alpha(var(--color-secondary) / 30%) transparent;

@@ -1,14 +1,14 @@
 <script lang="ts">
+	import { NavigationBar, NavigationBarItem } from 'noph-ui'
 	import { resolve } from '$app/paths'
-	import { isDesktopApp } from '#lib/discovery/innertube.ts'
-	import { isMobile } from '#lib/helpers/utils/ua.ts'
-	import type { LibraryStoreName } from '#lib/library/types.ts'
+	import type { LibraryStoreName } from '#lib/db/entities.ts'
+	import { isDesktopApp } from '#lib/platform/desktop.ts'
+	import { isMobile } from '#lib/platform/ua.ts'
 	import Button from './Button.svelte'
 	import IconButton from './IconButton.svelte'
 	import type { IconType } from './icon/Icon.svelte'
 	import Icon from './icon/Icon.svelte'
 	import type { LayoutMode } from './ListDetailsLayout.svelte'
-	import { NavigationBar, NavigationBarItem } from 'noph-ui'
 
 	type NavigationSlug = LibraryStoreName | 'discovery'
 
@@ -36,27 +36,29 @@
 	const desktopApp = isDesktopApp()
 	let isOnline = $state(typeof navigator === 'undefined' ? true : navigator.onLine)
 
+	const getHref = (slug: NavigationSlug): string =>
+		slug === 'discovery'
+			? resolve('/(app)/discovery')
+			: resolve('/(app)/library/[[slug=libraryEntities]]', { slug })
+
 	const navItems: NavItem[] = $derived([
 		{ slug: 'tracks', title: m.tracks(), icon: 'musicNote' },
 		{ slug: 'albums', title: m.albums(), icon: 'album' },
 		{ slug: 'artists', title: m.artists(), icon: 'person' },
 		{ slug: 'playlists', title: m.playlists(), icon: 'playlist' },
 		...(desktopApp && isOnline
-			? [{ slug: 'discovery' as const, title: 'Discover', icon: 'compass' as const }]
+			? [{ slug: 'discovery' as const, title: m.discoveryTitle(), icon: 'compass' as const }]
 			: []),
 	])
 </script>
 
-<svelte:window
-	ononline={() => (isOnline = true)}
-	onoffline={() => (isOnline = false)}
-/>
+<svelte:window ononline={() => (isOnline = true)} onoffline={() => (isOnline = false)} />
 
 {#snippet items(className: string)}
 	{#each navItems as item}
 		<Button
 			as="a"
-			href={resolve(item.slug === 'discovery' ? '/discovery' : `library/${item.slug}`)}
+			href={getHref(item.slug)}
 			kind="blank"
 			tooltip={item.title}
 			aria-current={item.slug === props.activeSlug ? 'page' : undefined}
@@ -85,14 +87,16 @@
 			]}
 			style="--np-navigation-bar-container-color: transparent; --np-navigation-bar-item-active-indicator-color: var(--color-secondaryContainer); --np-navigation-bar-item-font-weight: 500; --np-navigation-bar-item-selected-font-weight: 600;"
 		>
-			<NavigationBar orientation="horizontal" arrangement="centered" aria-label="Library navigation">
+			<NavigationBar arrangement="centered" aria-label={m.libraryNavigation()}>
 				{#each navItems as item (item.slug)}
 					<NavigationBarItem
 						label={item.title}
-						href={resolve(item.slug === 'discovery' ? '/discovery' : `library/${item.slug}`)}
+						href={getHref(item.slug)}
 						selected={item.slug === props.activeSlug}
 					>
-						{#snippet icon()}<Icon type={item.icon} />{/snippet}
+						{#snippet icon()}
+							<Icon type={item.icon} />
+						{/snippet}
 					</NavigationBarItem>
 				{/each}
 			</NavigationBar>

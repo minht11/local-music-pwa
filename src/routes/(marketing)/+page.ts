@@ -1,5 +1,6 @@
 import { redirect } from '@sveltejs/kit'
+import { resolve } from '$app/paths'
 
 export const load = () => {
-	throw redirect(307, '/library/tracks')
+	redirect(307, resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' }))
 }

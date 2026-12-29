@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { MediaQuery } from 'svelte/reactivity'
-	import Artwork from '#lib/components/Artwork.svelte'
 	import AnimatedArtwork from '#lib/components/AnimatedArtwork.svelte'
+	import Artwork from '#lib/components/Artwork.svelte'
 	import Button from '#lib/components/Button.svelte'
 	import Header from '#lib/components/Header.svelte'
 	import Icon from '#lib/components/icon/Icon.svelte'
 	import MenuButton from '#lib/components/MenuButton.svelte'
+	import { getPlaylistMenuItems } from '#lib/components/playlists/playlist-menu-items.ts'
 	import TracksListContainer from '#lib/components/tracks/TracksListContainer.svelte'
 	import {
 		createTrackRowsSource,
@@ -14,20 +15,23 @@
 		trackIdRows,
 	} from '#lib/components/tracks/track-rows.svelte.ts'
 	import type { TrackRowLocator } from '#lib/components/tracks/use-track-menu-items.ts'
-	import { downloadYouTubeMusicPlaylistOffline } from '#lib/discovery/playlist-import.ts'
+	import { type Playlist, UNKNOWN_ITEM } from '#lib/db/entities.ts'
 	import { initPageQueries } from '#lib/db/query/page-query.svelte.ts'
+	import {
+		downloadYouTubeMusicPlaylistOffline,
+		isYouTubeMusicPlaylist,
+		type PlaylistOfflineDownloadResult,
+	} from '#lib/discovery/playlist-import.ts'
 	import {
 		createManagedArtwork,
 		getAlbumManagedArtworkSource,
-	} from '#lib/helpers/create-managed-artwork.svelte.ts'
-	import { formatArtists, formatNameOrUnknown } from '#lib/helpers/utils/text.ts'
+	} from '#lib/library/artwork/managed-artwork.svelte.ts'
+	import { formatArtists, formatNameOrUnknown } from '#lib/library/format.ts'
 	import type { AlbumData, TrackData } from '#lib/library/get/value.ts'
 	import {
 		FAVORITE_PLAYLIST_ID,
 		removeTrackEntryFromPlaylist,
 	} from '#lib/library/playlists-actions.ts'
-	import { type Playlist, UNKNOWN_ITEM } from '#lib/library/types.ts'
-	import { getPlaylistMenuItems } from '#lib/menu-actions/playlists.ts'
 	import type { QueueOrigin } from '#lib/stores/player/queue.svelte.ts'
 
 	const { data } = $props()
@@ -36,8 +40,8 @@
 	const dialogs = useDialogsStore()
 	const player = usePlayer()
 
-	let downloadingPlaylist = $state(false)
-	let playlistDownloadProgress = $state({ completed: 0, total: 0 })
+	/** Null unless a download is running. */
+	let downloadProgress = $state.raw<{ completed: number; total: number } | null>(null)
 
 	initPageQueries(() => data)
 
@@ -46,42 +50,42 @@
 	const slug = $derived(data.slug)
 
 	const isFavoritesView = $derived(slug === 'playlists' && item.id === FAVORITE_PLAYLIST_ID)
-	const isYouTubeMusicPlaylist = $derived(
-		slug === 'playlists' &&
-			(item as Playlist).description.includes('Imported from YouTube Music'),
+	const isYouTubePlaylist = $derived(
+		slug === 'playlists' && isYouTubeMusicPlaylist(item as Playlist),
 	)
 
+	const getDownloadMessage = (result: PlaylistOfflineDownloadResult) => {
+		if (result.failed > 0) {
+			const summary = m.youtubePlaylistDownloadedPartially({
+				count: result.downloaded,
+				failed: result.failed,
+			})
+
+			return result.failureReason ? `${summary} ${result.failureReason}` : summary
+		}
+
+		return result.downloaded > 0
+			? m.youtubePlaylistDownloaded({ count: result.downloaded })
+			: m.youtubePlaylistAlreadyOffline()
+	}
+
 	const downloadPlaylistOffline = async () => {
-		if (downloadingPlaylist || !isYouTubeMusicPlaylist) return
-		downloadingPlaylist = true
-		playlistDownloadProgress = { completed: 0, total: rows.count }
+		const playlistId = item.id
+		downloadProgress = { completed: 0, total: rows.count }
 		try {
-			const result = await downloadYouTubeMusicPlaylistOffline(
-				item.id,
-				(completed, total) => {
-					playlistDownloadProgress = { completed, total }
-				},
-			)
-			if (result.failed > 0) {
-				snackbar({
-					id: `youtube-playlist-download-${item.id}`,
-					message: `Downloaded ${result.downloaded} tracks. ${result.failed} failed.`,
-				})
-			} else {
-				snackbar({
-					id: `youtube-playlist-download-${item.id}`,
-					message: result.downloaded > 0
-						? `Downloaded ${result.downloaded} tracks for offline play.`
-						: 'All playlist tracks are already available offline.',
-				})
-			}
+			const result = await downloadYouTubeMusicPlaylistOffline(playlistId, (completed, total) => {
+				downloadProgress = { completed, total }
+			})
+			snackbar({
+				id: `youtube-playlist-download-${playlistId}`,
+				message: getDownloadMessage(result),
+			})
 		} catch (error) {
 			snackbar.unexpectedError(error)
 		} finally {
-			downloadingPlaylist = false
+			downloadProgress = null
 		}
 	}
-
 
 	const artworkSrc = createManagedArtwork(() => {
 		if (slug !== 'playlists') {
@@ -201,7 +205,7 @@
 	>
 		{#if slug === 'albums'}
 			<AnimatedArtwork
-				artist={(item as AlbumData).artists.filter((value) => value && !value.startsWith('~') && !value.includes('unknown')).join(', ')}
+				artist={formatArtists((item as AlbumData).artists)}
 				album={(item as AlbumData).name}
 				src={artworkSrc()}
 				alt={item.name}
@@ -209,7 +213,9 @@
 				class="mx-auto aspect-square w-full max-w-64 shrink-0 rounded-2xl @2xl:mx-0 @2xl:w-56"
 			/>
 		{:else if slug === 'artists'}
-			<div class="mx-auto grid aspect-square w-40 shrink-0 place-items-center rounded-full bg-surfaceContainerHigh @2xl:mx-0 @2xl:size-48">
+			<div
+				class="mx-auto grid aspect-square w-40 shrink-0 place-items-center rounded-full bg-surfaceContainerHigh @2xl:mx-0 @2xl:size-48"
+			>
 				<Icon type="person" class="size-20 text-onSurfaceVariant" />
 			</div>
 		{:else}
@@ -222,7 +228,7 @@
 
 		<div class="flex min-w-0 grow flex-col justify-center gap-2 text-center @2xl:text-left">
 			<div class="text-label-md font-medium uppercase tracking-wide text-onSurfaceVariant">
-				{slug === 'artists' ? 'Artist' : slug === 'albums' ? 'Album' : 'Playlist'}
+				{data.singularTitle()}
 			</div>
 			<h1 class="text-headline-large font-semibold tracking-tight text-onSurface">
 				{formatNameOrUnknown(item.name)}
@@ -235,7 +241,8 @@
 			{/if}
 			<div class="text-body-sm text-onSurfaceVariant">
 				{#if slug === 'albums' && (item as AlbumData).year !== UNKNOWN_ITEM}
-					{(item as AlbumData).year} ·
+					{(item as AlbumData).year}
+					·
 				{/if}
 				{m.libraryTracksCount({ count: rows.count })}
 			</div>
@@ -258,16 +265,16 @@
 					<Icon type="shuffle" />
 					{m.shuffle()}
 				</Button>
-				{#if isYouTubeMusicPlaylist}
+				{#if isYouTubePlaylist}
 					<Button
 						kind="outlined"
-						disabled={downloadingPlaylist || rows.count === 0}
+						disabled={downloadProgress !== null || rows.count === 0}
 						onclick={downloadPlaylistOffline}
 					>
 						<Icon type="download" />
-						{downloadingPlaylist
-							? `Downloading ${playlistDownloadProgress.completed}/${playlistDownloadProgress.total}`
-							: 'Download playlist'}
+						{downloadProgress
+							? m.youtubePlaylistDownloading(downloadProgress)
+							: m.youtubePlaylistDownload()}
 					</Button>
 				{/if}
 				{#if menuItems}

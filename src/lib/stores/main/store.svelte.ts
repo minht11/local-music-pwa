@@ -1,5 +1,4 @@
 import { prefersReducedMotion } from 'svelte/motion'
-import { MediaQuery } from 'svelte/reactivity'
 import { getPersistedValue, persist } from '#lib/helpers/persist.svelte.ts'
 
 export type AppMotion = 'normal' | 'reduced'
@@ -20,6 +19,9 @@ export class MainStore {
 
 	pickColorFromArtwork: boolean = $state(true)
 
+	/** Looking up covers discloses what is played to a third party, so it is opt-in. */
+	animatedArtworkEnabled: boolean = $state(false)
+
 	customThemePaletteHex: string | null = $state(null)
 
 	appInstallPromptEvent: BeforeInstallPromptEvent | null = $state(null)
@@ -28,8 +30,9 @@ export class MainStore {
 
 	constructor() {
 		persist('main', this, [
-				'motion',
+			'motion',
 			'pickColorFromArtwork',
+			'animatedArtworkEnabled',
 			'customThemePaletteHex',
 			'librarySplitLayoutEnabled',
 		])

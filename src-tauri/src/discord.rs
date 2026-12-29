@@ -25,7 +25,8 @@ pub struct PresencePayload {
     playing: bool,
 }
 
-#[tauri::command]
+// Talking to Discord blocks, so the commands must not run on the main thread.
+#[tauri::command(async)]
 pub fn discord_presence_update(
     state: tauri::State<'_, DiscordPresence>,
     payload: PresencePayload,
@@ -70,17 +71,12 @@ pub fn discord_presence_update(
     let artwork_url = payload.artwork_url.as_deref()
         .map(str::trim)
         .filter(|url| url.starts_with("https://"));
+    // Discord shows the text of the large image as the album.
+    let album_text = payload.album.as_deref().map(str::trim).filter(|album| !album.is_empty());
+    let album_text = limit(album_text.unwrap_or(title).to_string());
     let mut assets = Assets::new();
     if let Some(url) = artwork_url {
-        assets = assets.large_image(url).large_text(title);
-    }
-    let album_text = payload
-        .album
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-        .map(|album| limit(album.to_string()));
-    if let Some(album_text) = album_text.as_deref() {
-        assets = assets.small_text(album_text);
+        assets = assets.large_image(url).large_text(album_text);
     }
 
     let mut activity = Activity::new()
@@ -111,7 +107,7 @@ pub fn discord_presence_update(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn discord_presence_clear(state: tauri::State<'_, DiscordPresence>) -> Result<(), String> {
     let mut guard = state.0.lock().map_err(|_| "Discord presence lock is unavailable.".to_string())?;
     if let Some(client) = guard.as_mut() {
