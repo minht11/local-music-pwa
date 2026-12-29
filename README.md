@@ -1,6 +1,8 @@
 # Adi Music
 
-A privacy-first local music PWA.
+A privacy-first local music PWA. Your music files stay on your device; lyrics and the optional animated artwork are looked up online by song details.
+
+The desktop app adds online discovery, see [DESKTOP.md](DESKTOP.md). [AGENTS.md](AGENTS.md) describes the architecture and conventions.
 
 ## GitHub Pages
 

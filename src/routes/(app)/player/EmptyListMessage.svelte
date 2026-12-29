@@ -17,7 +17,12 @@
 	<div class="text-body-lg">{title}</div>
 
 	{#if browseAction}
-		<Button kind="outlined" as="a" class="mt-4" href={resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' })}>
+		<Button
+			kind="outlined"
+			as="a"
+			class="mt-4"
+			href={resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' })}
+		>
 			{m.playerQueuePlaySomething()}
 		</Button>
 	{/if}

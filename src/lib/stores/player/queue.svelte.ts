@@ -81,6 +81,16 @@ export class QueueStore {
 		return this.#current
 	}
 
+	/** Ids of every track that is playing or can still be navigated to. */
+	getReachableTrackIds = (): Set<number> => {
+		const ids = new Set([...this.#manual.trackIds, ...this.#source.trackIds])
+		if (this.#current) {
+			ids.add(this.#current.trackId)
+		}
+
+		return ids
+	}
+
 	/** Selecting a source ends the active manual row; queued rows survive. */
 	setSource = (
 		ids: readonly number[],

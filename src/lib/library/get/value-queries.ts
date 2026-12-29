@@ -1,5 +1,5 @@
+import type { LibraryStoreName } from '#lib/db/entities.ts'
 import { createQuery, type QueryResult } from '#lib/db/query/query.ts'
-import type { LibraryStoreName } from '../types.ts'
 import { type GetLibraryValueResult, getLibraryValue, shouldRefetchLibraryValue } from './value.ts'
 
 /** @public */

@@ -25,13 +25,21 @@ export const startTrackScannerWorker = (
 
 	const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
 
-	worker.addEventListener('error', reject)
+	worker.addEventListener('error', (event) => {
+		worker.terminate()
+		reject(new Error(event.message || 'The scanner could not be started.'))
+	})
 	worker.addEventListener('message', ({ data }: MessageEvent<TracksScanMessage>) => {
-		if (data.finished) {
-			worker.terminate()
+		if (data.status === 'progress') {
+			progress(data.count)
+			return
+		}
+
+		worker.terminate()
+		if (data.status === 'finished') {
 			resolve(data.count)
 		} else {
-			progress(data.count)
+			reject(new Error(data.reason))
 		}
 	})
 

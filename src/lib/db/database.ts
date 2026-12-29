@@ -9,7 +9,7 @@ import type {
 	Playlist,
 	PlaylistEntry,
 	Track,
-} from '#lib/library/types.ts'
+} from './entities.ts'
 import type { DbBaseChange, DbStandardChange } from './events.ts'
 
 export interface AppDB extends DBSchema {
@@ -130,6 +130,18 @@ const createStore = <DBTypes extends DBSchema | unknown, Name extends StoreNames
 
 const openAppDatabase = () =>
 	openDB<AppDB>('snae-app-data', 5, {
+		blocked() {
+			console.warn('Database upgrade is waiting for other tabs to close their connection')
+		},
+		// Another tab wants to upgrade or delete the database. Holding on to the connection
+		// would freeze that tab, the next query reopens it.
+		blocking(_currentVersion, _blockedVersion, event) {
+			;(event.target as IDBDatabase).close()
+			dbPromise = null
+		},
+		terminated() {
+			dbPromise = null
+		},
 		async upgrade(db, oldVersion, _newVersion, tx) {
 			const { objectStoreNames } = db
 
@@ -262,10 +274,6 @@ export const getDatabase = (): Promise<AppIDBDatabase> | AppIDBDatabase => {
 
 	dbPromise
 		.then((db) => {
-			db.onclose = () => {
-				dbPromise = null
-			}
-
 			// Micro optimization to avoid unwrapping the promise
 			dbPromise = db
 		})

@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getDatabase } from '#lib/db/database.ts'
-import { clearDatabaseStores, dbGetAllAndExpectLength } from '#lib/helpers/test-helpers.ts'
+import type { ImageRecord, UnknownTrack } from '#lib/db/entities.ts'
+import { clearDatabaseStores, dbGetAllAndExpectLength } from '#lib/db/test-helpers.ts'
 import { dbImportTrack } from '#lib/library/scan-actions/scanner/steps/import-track.ts'
-import type { ImageRecord, UnknownTrack } from '#lib/library/types.ts'
 
 const makeImageRecord = (hash: string): ImageRecord => ({
 	hash,
@@ -111,5 +111,25 @@ describe('dbImportTrack artwork dedup', () => {
 		expect(track?.imageHash).toBe('cover')
 		expect(track?.primaryColor).toBe(0xff_11_22_33)
 		expect(track?.image).toBeUndefined()
+	})
+
+	it('updates the album cover once no track has the old one', async () => {
+		const trackId = await importTrack({}, makeImageRecord('old'))
+		await importTrack({}, makeImageRecord('new'), trackId)
+
+		const albums = await dbGetAllAndExpectLength('albums', 1)
+		expect(albums[0]?.imageHash).toBe('new')
+		const images = await dbGetAllAndExpectLength('images', 1)
+		expect(images[0]?.hash).toBe('new')
+	})
+
+	it('removes the album and artist a retagged track leaves behind', async () => {
+		const trackId = await importTrack({ album: 'Typo', artists: ['Wrong'] })
+		await importTrack({ album: 'Fixed', artists: ['Right'] }, undefined, trackId)
+
+		const albums = await dbGetAllAndExpectLength('albums', 1)
+		expect(albums[0]?.name).toBe('Fixed')
+		const artists = await dbGetAllAndExpectLength('artists', 1)
+		expect(artists[0]?.name).toBe('Right')
 	})
 })

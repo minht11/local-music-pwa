@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation'
 	import { resolve } from '$app/paths'
-	import { formatArtists, getItemLanguage } from '#lib/helpers/utils/text.ts'
+	import { getItemLanguage } from '#lib/helpers/utils/text.ts'
+	import { formatArtists } from '#lib/library/format.ts'
 	import Button from './Button.svelte'
 	import Icon from './icon/Icon.svelte'
 	import PlayerFavoriteButton from './player/buttons/PlayerFavoriteButton.svelte'
@@ -26,9 +27,13 @@
 		className,
 	]}
 >
-	<div class="flex size-full min-w-0 flex-col items-center justify-between gap-3 sm:px-4 sm:pt-2 sm:pb-4">
+	<div
+		class="flex size-full min-w-0 flex-col items-center justify-between gap-3 sm:px-4 sm:pt-2 sm:pb-4"
+	>
 		<Timeline class="max-sm:hidden" />
-		<div class="grid h-min w-full min-w-0 grow grid-cols-[minmax(0,1fr)_max-content] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_max-content_minmax(0,1fr)]">
+		<div
+			class="grid h-min w-full min-w-0 grow grid-cols-[minmax(0,1fr)_max-content] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_max-content_minmax(0,1fr)]"
+		>
 			<div class="flex min-w-0 items-center">
 				<Button
 					as="a"

@@ -1,14 +1,22 @@
-import { version } from '$app/env'
 import { PUBLIC_FALLBACK_PAGE } from '$app/env/public'
 import { assets, immutable, prerendered } from '$app/manifest'
 import { asset, resolve } from '$app/paths'
 import { self } from '$app/service-worker'
 
-const CACHE = `cache-${version}`
+// SvelteKit's own `version` is undefined inside service workers.
+declare const __BUILD_VERSION__: string
+
+const CACHE = `cache-${__BUILD_VERSION__}`
 const FALLBACK_PAGE = asset(PUBLIC_FALLBACK_PAGE)
+/**
+ * Files meant for hosts and crawlers. Many hosts do not serve dotfiles, and a single
+ * missing file would fail the installation and with it all offline support.
+ */
+const isServerFile = (path: string): boolean => path.startsWith('.') || path === 'robots.txt'
+
 const ASSETS = [
 	...immutable.map(({ path }) => new URL(path, self.location.href).pathname),
-	...assets.map(({ path }) => asset(path)),
+	...assets.filter(({ path }) => !isServerFile(path)).map(({ path }) => asset(path)),
 	...prerendered.map(({ path }) => resolve(path)),
 	FALLBACK_PAGE,
 ]

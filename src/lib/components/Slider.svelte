@@ -2,6 +2,8 @@
 	import { clamp } from '#lib/helpers/utils/clamp.ts'
 
 	interface Props {
+		/** Announced by screen readers, the slider itself shows no text. */
+		label: string
 		min?: number
 		max?: number
 		step?: number
@@ -13,6 +15,7 @@
 	}
 
 	let {
+		label,
 		min = 0,
 		max = 100,
 		step,
@@ -118,6 +121,7 @@
 >
 	<input
 		type="range"
+		aria-label={label}
 		bind:value
 		{disabled}
 		{min}

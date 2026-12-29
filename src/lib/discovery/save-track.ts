@@ -1,180 +1,202 @@
 import { getDatabase } from '#lib/db/database.ts'
-import { sha256Hex } from '#lib/helpers/hash.ts'
-import { createImageRecord } from '#lib/library/scan-actions/scanner/steps/create-image-record.ts'
-import { dbImportTrack } from '#lib/library/scan-actions/scanner/steps/import-track.ts'
 import {
 	CURRENT_METADATA_VERSION,
 	FAVORITE_PLAYLIST_ID,
 	type ImageRecord,
 	LEGACY_NO_NATIVE_DIRECTORY,
+	type Track,
 	UNKNOWN_ITEM,
 	type UnknownTrack,
-} from '#lib/library/types.ts'
+} from '#lib/db/entities.ts'
+import { sha256Hex } from '#lib/helpers/hash.ts'
+import { discoveryTrackUuid, hasStoredAudio } from '#lib/library/discovery-tracks.ts'
+import { createImageRecord } from '#lib/library/scan-actions/scanner/steps/create-image-record.ts'
+import { dbImportTrack } from '#lib/library/scan-actions/scanner/steps/import-track.ts'
+import type { AudioExtension } from './audio-download.ts'
+import { type DiscoverySong, getSongArtists, UNKNOWN_ALBUM, UNKNOWN_ARTIST } from './song.ts'
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are invalid in file names
 const INVALID_FILE_CHARACTERS = /[<>:"/\\|?*\u0000-\u001f]/g
 const WHITESPACE = /\s+/g
-const ARTIST_SEPARATOR = /\s*[,&;]\s*/
+const MAX_FILE_PART_LENGTH = 72
+const MAX_ARTWORK_BYTES = 12 * 1024 * 1024
+const MAX_AUDIO_BYTES = 300 * 1024 * 1024
+const DEFAULT_AUDIO_TYPE = 'audio/mp4'
 
-export interface DiscoveryDownload {
-	id: string
-	source: 'audius' | 'apple' | 'youtube'
-	name: string
-	artist: string
-	album?: string
-	year?: string
-	genre?: string
-	duration: number
-	artwork?: string
-	audioData: string
-	mimeType: string
-	extension: 'mp3' | 'm4a' | 'webm' | 'opus' | 'ogg' | 'flac' | 'aac'
-	previewOnly?: boolean
+export interface SongAudio {
+	audio: Blob
+	extension: AudioExtension
 }
 
 export interface DiscoveryTrackLibraryState {
 	trackId: number
 	isDownloaded: boolean
 	isFavorite: boolean
-	playlistCount: number
 }
-
-const hasNonEmptyAudioBlob = (value: unknown): value is Blob =>
-	typeof value === 'object' &&
-	value !== null &&
-	'size' in value &&
-	typeof value.size === 'number' &&
-	value.size > 0
 
 const safeFilePart = (value: string): string =>
-	value.replace(INVALID_FILE_CHARACTERS, ' ').replace(WHITESPACE, ' ').trim().slice(0, 72) ||
-	'Unknown'
+	value
+		.replace(INVALID_FILE_CHARACTERS, ' ')
+		.replace(WHITESPACE, ' ')
+		.trim()
+		.slice(0, MAX_FILE_PART_LENGTH) || 'Unknown'
 
-export const discoveryTrackUuid = (item: Pick<DiscoveryDownload, 'id' | 'source'>): string =>
-	`discovery:${item.source}:${item.id}`
+const songUuid = (videoId: string): string => discoveryTrackUuid({ source: 'youtube', id: videoId })
 
-const decodeAudio = (encoded: string, mimeType: string): Blob => {
-	const binary = atob(encoded)
-	const bytes = new Uint8Array(binary.length)
-	for (let offset = 0; offset < binary.length; offset += 32_768) {
-		const end = Math.min(offset + 32_768, binary.length)
-		for (let index = offset; index < end; index += 1) {
-			bytes[index] = binary.charCodeAt(index)
-		}
-	}
-	return new Blob([bytes], { type: mimeType })
+const createAudioFile = (song: DiscoverySong, stored: SongAudio | undefined): File => {
+	const extension = stored?.extension ?? 'm4a'
+	const parts = [song.artist, song.title, song.videoId].map(safeFilePart)
+
+	return new File(
+		stored ? [stored.audio] : [],
+		`${parts[0]} - ${parts[1]} [${parts[2]}].${extension}`,
+		{ type: stored?.audio.type || DEFAULT_AUDIO_TYPE, lastModified: Date.now() },
+	)
 }
 
-export const saveDiscoveryTrack = async (item: DiscoveryDownload): Promise<number> => {
-	const db = await getDatabase()
-	const uuid = discoveryTrackUuid(item)
-	const existing = await db.getFromIndex('tracks', 'uuid', uuid)
+const assertAudioIsStorable = ({ audio }: SongAudio): void => {
+	if (audio.size === 0) {
+		throw new Error(m.discoveryErrorEmptyAudio())
+	}
 
-	const loadArtwork = async (): Promise<ImageRecord | undefined> => {
-		if (!item.artwork) {
+	if (audio.size > MAX_AUDIO_BYTES) {
+		throw new Error(m.discoveryErrorTrackTooLarge())
+	}
+}
+
+/** A track stays useful without its cover, so a failed fetch is not an error. */
+const loadArtwork = async (url: string): Promise<ImageRecord | undefined> => {
+	if (!url) {
+		return undefined
+	}
+
+	try {
+		const response = await fetch(url)
+		if (!response.ok) {
 			return undefined
 		}
-		try {
-			const imageResponse = await fetch(item.artwork)
-			if (!imageResponse.ok) {
-				return undefined
-			}
-			const imageBlob = await imageResponse.blob()
-			if (imageBlob.size === 0 || imageBlob.size > 12 * 1024 * 1024) {
-				return undefined
-			}
-			const hash = await sha256Hex(imageBlob)
-			return createImageRecord(imageBlob, hash)
-		} catch {
+
+		const image = await response.blob()
+		if (image.size === 0 || image.size > MAX_ARTWORK_BYTES) {
 			return undefined
 		}
+
+		return await createImageRecord(image, await sha256Hex(image))
+	} catch {
+		return undefined
 	}
+}
 
-	const artists = item.artist
-		.split(ARTIST_SEPARATOR)
-		.map((artist) => artist.trim())
-		.filter(Boolean)
-	const imageRecord = await loadArtwork()
-	const artworkUrl = item.artwork?.startsWith('https://') ? item.artwork : undefined
+const publicUrl = (url: string): string | undefined =>
+	url.startsWith('https://') ? url : undefined
 
-	if (existing) {
-		let nextFile = existing.file
-		let nextFileName = existing.fileName
-		let nextFormat = existing.format
-		if (item.audioData && (!(existing.file instanceof Blob) || existing.file.size === 0)) {
-			const audio = decodeAudio(item.audioData, item.mimeType)
-			if (audio.size === 0) {
-			throw new Error('The downloaded audio data is empty.')
-			}
-			if (audio.size > 300 * 1024 * 1024) {
-			throw new Error('This track is too large to store in the offline library.')
-			}
-			const file = new File(
-				[audio],
-				`${safeFilePart(item.artist)} - ${safeFilePart(item.name)} [${safeFilePart(item.id)}].${item.extension}`,
-				{ type: item.mimeType, lastModified: Date.now() },
-			)
-			nextFile = file
-			nextFileName = file.name
-			nextFormat = { codec: item.extension.toUpperCase() }
-		}
+const createTrack = (
+	song: DiscoverySong,
+	stored: SongAudio | undefined,
+	image: ImageRecord | undefined,
+): UnknownTrack => {
+	const file = createAudioFile(song, stored)
+	const artists = getSongArtists(song)
 
-		const updated: UnknownTrack = {
-			...existing,
-			name: item.name || existing.name,
-			album: item.album && item.album !== 'Single' ? item.album : existing.album,
-			artists:
-				artists.length > 0 && item.artist !== 'Unknown artist' ? artists : existing.artists,
-			year: item.year || existing.year,
-			duration: item.previewOnly ? 30 : item.duration || existing.duration,
-			genre: item.genre ? [item.genre] : existing.genre,
-			imageHash: imageRecord?.hash ?? existing.imageHash,
-			artworkUrl: artworkUrl ?? existing.artworkUrl,
-			primaryColor: imageRecord?.primaryColor ?? existing.primaryColor,
-			metadataVersion: CURRENT_METADATA_VERSION,
-			format: nextFormat ?? { codec: item.extension.toUpperCase() },
-			file: nextFile,
-			fileName: nextFileName,
-		}
-		await dbImportTrack(updated, existing.id, imageRecord)
-		return existing.id
-	}
-
-	const audio = item.audioData ? decodeAudio(item.audioData, item.mimeType) : new Blob([], { type: item.mimeType })
-	if (audio.size > 300 * 1024 * 1024) {
-		throw new Error('This track is too large to store in the offline library.')
-	}
-
-	const file = new File(
-		[audio],
-		`${safeFilePart(item.artist)} - ${safeFilePart(item.name)} [${safeFilePart(item.id)}].${item.extension}`,
-		{ type: item.mimeType, lastModified: Date.now() },
-	)
-
-	// The audio remains useful even when artwork cannot be fetched.
-	const metadata: UnknownTrack = {
-		name: item.name,
-		album: item.album || UNKNOWN_ITEM,
+	return {
+		name: song.title,
+		album: song.album || UNKNOWN_ITEM,
 		artists: artists.length > 0 ? artists : [UNKNOWN_ITEM],
-		year: item.year || UNKNOWN_ITEM,
-		duration: item.previewOnly ? 30 : item.duration || 0,
-		genre: item.genre ? [item.genre] : [],
+		year: song.year || UNKNOWN_ITEM,
+		duration: song.duration / 1000,
+		genre: song.genre ? [song.genre] : [],
 		trackNo: 0,
 		trackOf: 0,
 		discNo: 0,
 		discOf: 0,
-		imageHash: imageRecord?.hash,
-		artworkUrl: item.artwork?.startsWith('https://') ? item.artwork : undefined,
-		primaryColor: imageRecord?.primaryColor,
+		imageHash: image?.hash,
+		artworkUrl: publicUrl(song.artwork),
+		primaryColor: image?.primaryColor,
 		metadataVersion: CURRENT_METADATA_VERSION,
-		format: { codec: item.extension.toUpperCase() },
-		uuid,
+		format: { codec: (stored?.extension ?? 'm4a').toUpperCase() },
+		uuid: songUuid(song.videoId),
 		file,
 		scannedAt: Date.now(),
 		fileName: file.name,
 		directory: LEGACY_NO_NATIVE_DIRECTORY,
 	}
+}
 
-	return dbImportTrack(metadata, undefined, imageRecord)
+const updateTrack = (
+	existing: Track,
+	song: DiscoverySong,
+	stored: SongAudio | undefined,
+	image: ImageRecord | undefined,
+): UnknownTrack => {
+	const artists = getSongArtists(song)
+	const hasArtists = artists.length > 0 && song.artist !== UNKNOWN_ARTIST
+	const updated: UnknownTrack = {
+		...existing,
+		name: song.title || existing.name,
+		album: song.album && song.album !== UNKNOWN_ALBUM ? song.album : existing.album,
+		artists: hasArtists ? artists : existing.artists,
+		year: song.year || existing.year,
+		duration: song.duration > 0 ? song.duration / 1000 : existing.duration,
+		genre: song.genre ? [song.genre] : existing.genre,
+		imageHash: image?.hash ?? existing.imageHash,
+		artworkUrl: publicUrl(song.artwork) ?? existing.artworkUrl,
+		primaryColor: image?.primaryColor ?? existing.primaryColor,
+		metadataVersion: CURRENT_METADATA_VERSION,
+	}
+
+	if (!stored || hasStoredAudio(existing)) {
+		return updated
+	}
+
+	const file = createAudioFile(song, stored)
+
+	return {
+		...updated,
+		file,
+		fileName: file.name,
+		format: { codec: stored.extension.toUpperCase() },
+	}
+}
+
+/**
+ * Creates or refreshes the library record of a Discovery song. Without `stored` only
+ * metadata is saved and playback keeps streaming; audio already on disk is never replaced.
+ */
+export const saveDiscoverySong = async (
+	song: DiscoverySong,
+	stored?: SongAudio,
+): Promise<number> => {
+	if (stored) {
+		assertAudioIsStorable(stored)
+	}
+
+	const image = await loadArtwork(song.artwork)
+	const db = await getDatabase()
+	const existing = await db.getFromIndex('tracks', 'uuid', songUuid(song.videoId))
+	const track = existing
+		? updateTrack(existing, song, stored, image)
+		: createTrack(song, stored, image)
+
+	return dbImportTrack(track, existing?.id, image)
+}
+
+export const getSavedDiscoveryTrack = async (videoId: string): Promise<Track | undefined> => {
+	const db = await getDatabase()
+
+	return db.getFromIndex('tracks', 'uuid', songUuid(videoId))
+}
+
+export const getSavedDiscoveryTracks = async (): Promise<Track[]> => {
+	const db = await getDatabase()
+	const prefix = songUuid('')
+	const tracks: Track[] = []
+	for await (const cursor of db.transaction('tracks').store) {
+		if (cursor.value.uuid.startsWith(prefix)) {
+			tracks.push(cursor.value)
+		}
+	}
+
+	return tracks.sort((a, b) => b.scannedAt - a.scannedAt)
 }
 
 export const getDiscoveryTrackStates = async (
@@ -188,26 +210,19 @@ export const getDiscoveryTrackStates = async (
 	const db = await getDatabase()
 	await Promise.all(
 		videoIds.map(async (videoId) => {
-			const saved = await db.getFromIndex(
-				'tracks',
-				'uuid',
-				discoveryTrackUuid({ source: 'youtube', id: videoId }),
-			)
+			const saved = await getSavedDiscoveryTrack(videoId)
 			if (!saved) {
 				return
 			}
-			const entries = await db.getAllFromIndex('playlistEntries', 'trackId', saved.id)
-			const isFavorite = entries.some((e) => e.playlistId === FAVORITE_PLAYLIST_ID)
-			const playlistCount = entries.filter(
-				(e) => e.playlistId !== FAVORITE_PLAYLIST_ID,
-			).length
-			// A missing file is metadata-only, not an offline download.
-			const isDownloaded = hasNonEmptyAudioBlob(saved.file)
+
+			const favorite = await db.getKeyFromIndex('playlistEntries', 'playlistTrack', [
+				FAVORITE_PLAYLIST_ID,
+				saved.id,
+			])
 			states.set(videoId, {
 				trackId: saved.id,
-				isDownloaded,
-				isFavorite,
-				playlistCount,
+				isDownloaded: hasStoredAudio(saved),
+				isFavorite: favorite !== undefined,
 			})
 		}),
 	)

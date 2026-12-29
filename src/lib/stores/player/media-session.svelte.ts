@@ -1,23 +1,24 @@
 import { publishYouTubeMetadata, usesWebKitNowPlaying } from '#lib/audio/youtube-now-playing.ts'
-import { isDesktopApp } from '#lib/discovery/innertube.ts'
-import { formatArtists, formatNameOrUnknown } from '#lib/helpers/utils/text.ts'
-import type { Track } from '#lib/library/types.ts'
+import type { Track } from '#lib/db/entities.ts'
+import { isYouTubeImageUrl } from '#lib/helpers/utils/youtube-image.ts'
+import { isMetadataOnlyTrack } from '#lib/library/discovery-tracks.ts'
+import { formatArtists, formatNameOrUnknown } from '#lib/library/format.ts'
+import { isDesktopApp } from '#lib/platform/desktop.ts'
 import {
 	clearNativeMediaSession,
 	listenNativeMediaControls,
 	type NativeMediaAction,
 	updateNativeMediaSession,
-} from './native-media-session.ts'
+} from '#lib/platform/native-media-session.ts'
 
-type MediaSessionTrack = Pick<Track, 'id' | 'name' | 'artists' | 'album' | 'artworkUrl'> &
-	Partial<Pick<Track, 'uuid' | 'file'>>
+type MediaSessionTrack = Pick<
+	Track,
+	'id' | 'uuid' | 'name' | 'artists' | 'album' | 'artworkUrl' | 'file'
+> & { youtubeVideoId?: string }
 
 /** True when a track streams through the YouTube frame rather than a local file. */
 const isYouTubeStream = (track: MediaSessionTrack): boolean =>
-	track.uuid?.startsWith('youtube:') === true ||
-	(track.uuid?.startsWith('discovery:youtube:') === true &&
-		track.file instanceof Blob &&
-		track.file.size === 0)
+	track.youtubeVideoId !== undefined || isMetadataOnlyTrack(track)
 
 interface PlayerImpl {
 	activeTrack: MediaSessionTrack | undefined
@@ -31,6 +32,16 @@ interface PlayerImpl {
 	seek: (time: number) => void
 	playNext: () => void
 	playPrev: () => void
+}
+
+/**
+ * Prefers the resolved artwork (embedded or cached) over the metadata url, which can still
+ * point at a video thumbnail after a real cover was found.
+ */
+const getCoverUrl = (player: PlayerImpl, track: MediaSessionTrack): string | undefined => {
+	const url = player.artworkSrc || track.artworkUrl
+
+	return url && !isYouTubeImageUrl(url) ? url : undefined
 }
 
 export class MediaSessionController {
@@ -53,8 +64,11 @@ export class MediaSessionController {
 					player.pause()
 					break
 				case 'toggle':
-					if (player.playing) player.pause()
-					else player.play()
+					if (player.playing) {
+						player.pause()
+					} else {
+						player.play()
+					}
 					break
 				case 'next':
 					player.playNext()
@@ -64,7 +78,12 @@ export class MediaSessionController {
 					break
 				case 'seekBy':
 					if (typeof action.seconds === 'number') {
-						player.seek(Math.max(0, Math.min(player.duration, player.currentTime + action.seconds)))
+						player.seek(
+							Math.max(
+								0,
+								Math.min(player.duration, player.currentTime + action.seconds),
+							),
+						)
 					}
 					break
 				case 'seekTo':
@@ -86,14 +105,18 @@ export class MediaSessionController {
 
 		void listenNativeMediaControls(handleAction)
 			.then((unlisten) => {
-				if (this.#disposed) unlisten?.()
-				else this.#removeNativeListener = unlisten
+				if (this.#disposed) {
+					unlisten?.()
+				} else {
+					this.#removeNativeListener = unlisten
+				}
 			})
 			.catch(() => {})
 
 		// Desktop publishes through the native OS bridge. Registering the WebView
 		// Media Session as well creates a second Now Playing entry on macOS.
-		const ms = !isDesktopApp() && typeof navigator !== 'undefined' ? navigator.mediaSession : undefined
+		const ms =
+			!isDesktopApp() && typeof navigator !== 'undefined' ? navigator.mediaSession : undefined
 		if (ms) {
 			const setAction = ms.setActionHandler.bind(ms)
 
@@ -110,7 +133,9 @@ export class MediaSessionController {
 				player.seek(Math.min(player.currentTime + offset, player.duration))
 			})
 			setAction('seekto', ({ seekTime }) => {
-				if (seekTime != null) player.seek(seekTime)
+				if (seekTime != null) {
+					player.seek(seekTime)
+				}
 			})
 
 			$effect(() => {
@@ -119,7 +144,9 @@ export class MediaSessionController {
 
 			$effect(() => {
 				const { duration } = player
-				if (duration <= 0) return
+				if (duration <= 0) {
+					return
+				}
 				this.updatePosition(untrack(() => player.currentTime))
 			})
 
@@ -130,33 +157,9 @@ export class MediaSessionController {
 					return
 				}
 
-				const fallbackArtworkSrc = new URL('/icons/adi-music.svg', location.origin).toString()
-				const artworkSrc = player.artworkSrc
-				// artworkSrc is the resolved, cached image (often an embedded or
-				// iTunes cover). Do not reject it just because the source metadata
-				// URL still points at a YouTube thumbnail.
-				const candidateArtworkSrc = artworkSrc || track.artworkUrl
-				let isVideoThumbnail = false
-				if (candidateArtworkSrc) {
-					try {
-						const host = new URL(candidateArtworkSrc).hostname.toLowerCase()
-						isVideoThumbnail =
-							host === 'i.ytimg.com' ||
-							host.endsWith('.ytimg.com') ||
-							host === 'youtube.com' ||
-							host.endsWith('.youtube.com') ||
-							host === 'googlevideo.com' ||
-							host.endsWith('.googlevideo.com') ||
-							host === 'googleusercontent.com' ||
-							host.endsWith('.googleusercontent.com') ||
-							host === 'ggpht.com' ||
-							host.endsWith('.ggpht.com')
-					} catch {
-						// Blob URLs and other browser-local artwork are valid sources.
-						isVideoThumbnail = false
-					}
-				}
-				const coverSrc = candidateArtworkSrc && !isVideoThumbnail ? candidateArtworkSrc : fallbackArtworkSrc
+				const coverSrc =
+					getCoverUrl(player, track) ??
+					new URL('/icons/adi-music-512.png', location.origin).href
 				ms.metadata = new MediaMetadata({
 					title: track.name,
 					artist: formatArtists(track.artists),
@@ -172,9 +175,10 @@ export class MediaSessionController {
 		// macOS Now Playing / Windows SMTC implementation. Artwork is cached as
 		// bytes by the bridge, so position updates do not re-fetch the image.
 		$effect(() => {
-			if (this.#disposed) return
+			if (this.#disposed) {
+				return
+			}
 			const track = player.activeTrack
-			const artworkSrc = player.artworkSrc
 			const playing = player.playing
 			const currentTime = player.currentTime
 			const duration = player.duration
@@ -183,36 +187,9 @@ export class MediaSessionController {
 				return
 			}
 
-			// Prefer the resolved in-app artwork (embedded/cached/iTunes). The
-			// metadata URL can remain a YouTube thumbnail even after the correct
-			// image has been resolved into artworkSrc.
-			const candidateArtworkSrc = artworkSrc || track.artworkUrl
-			let isVideoThumbnail = false
-			if (candidateArtworkSrc) {
-				try {
-					const host = new URL(candidateArtworkSrc).hostname.toLowerCase()
-					isVideoThumbnail =
-						host === 'i.ytimg.com' ||
-						host.endsWith('.ytimg.com') ||
-						host === 'youtube.com' ||
-						host.endsWith('.youtube.com') ||
-						host === 'googlevideo.com' ||
-						host.endsWith('.googlevideo.com') ||
-						host === 'googleusercontent.com' ||
-						host.endsWith('.googleusercontent.com') ||
-						host === 'ggpht.com' ||
-						host.endsWith('.ggpht.com')
-				} catch {
-					// Blob URLs are local resolved artwork, not YouTube video frames.
-					isVideoThumbnail = false
-				}
-			}
-
+			const coverUrl = getCoverUrl(player, track)
 			if (usesWebKitNowPlaying() && isYouTubeStream(track)) {
-				const artwork =
-					!isVideoThumbnail && candidateArtworkSrc?.startsWith('https://')
-						? candidateArtworkSrc
-						: undefined
+				const artwork = coverUrl?.startsWith('https://') ? coverUrl : undefined
 				untrack(() => {
 					publishYouTubeMetadata({
 						title: track.name,
@@ -236,7 +213,7 @@ export class MediaSessionController {
 						positionSeconds: currentTime,
 						playing,
 					},
-					isVideoThumbnail ? undefined : candidateArtworkSrc,
+					coverUrl,
 					String(track.id),
 				).catch(() => {})
 			})
@@ -252,10 +229,14 @@ export class MediaSessionController {
 	}
 
 	updatePosition(currentTime: number): void {
-		if (isDesktopApp() || typeof navigator === 'undefined' || !navigator.mediaSession) return
+		if (isDesktopApp() || typeof navigator === 'undefined' || !navigator.mediaSession) {
+			return
+		}
 
 		const { duration } = this.#player
-		if (duration <= 0) return
+		if (duration <= 0) {
+			return
+		}
 
 		try {
 			navigator.mediaSession.setPositionState({

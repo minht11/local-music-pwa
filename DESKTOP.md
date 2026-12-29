@@ -16,7 +16,7 @@ Build a macOS or Windows installer with:
 pnpm tauri:build
 ```
 
-Desktop app icons are generated from the layered artwork in `ios icons/music.icon/Assets` during both local Tauri runs and CI builds. The generator produces macOS `.icns`, Windows `.ico`, and PNG variants, so the same visual identity is used across platforms.
+Desktop app icons are committed. After changing the artwork in `ios icons/music.icon`, regenerate them with `pnpm icons:generate`.
 
 The desktop app uses Tauri 2 and a native Rust InnerTube client. It reads the current YouTube Music web client configuration at runtime instead of relying on a hard-coded API key or client version.
 
@@ -24,7 +24,7 @@ The desktop app uses Tauri 2 and a native Rust InnerTube client. It reads the cu
 
 The desktop app can show Spotify-style listening activity in Discord, including the track title, artist, album, and playback progress. It updates while playing, shows a paused state when playback is paused, and clears when there is no active track. The web app never connects to Discord.
 
-Discord requires an application Client ID. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications), copy its Application ID, then add it to the repository's GitHub Actions secrets as `DISCORD_CLIENT_ID`. Local builds can set the same environment variable before running `pnpm tauri:build`. The presence uses available HTTPS track artwork when possible and falls back to the app icon. If the Client ID is not configured, the desktop app builds normally but Rich Presence remains unavailable.
+Discord requires an application Client ID. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications), copy its Application ID, then add it to the repository's GitHub Actions secrets as `DISCORD_CLIENT_ID`. Local builds can set the same environment variable before running `pnpm tauri:build`. The presence uses available HTTPS track artwork when possible and falls back to the app icon. Without this variable the app uses the built-in Application ID of Adi Music.
 
 Users can disable Rich Presence in Adi Music Settings. Discord desktop must be running for activity to appear.
 
@@ -34,13 +34,28 @@ The release version lives in the root `release-metadata.json` file. Increase its
 
 GitHub Actions detects the version increase, builds the macOS and Windows installers, creates the matching `vX.Y.Z` GitHub Release, and attaches the installers. Changes to app code alone do not publish a release. Versions must use `MAJOR.MINOR.PATCH` and cannot move backwards.
 
-## InnerTube support
+Checks and Rust tests must pass before anything is published. The macOS build is universal, so it runs on Apple silicon and Intel Macs. Set `MACOS_UNIVERSAL=1` to build the same bundle locally, which needs both Apple Rust targets.
 
-- Search uses YouTube Music's `/youtubei/v1/search` endpoint and parses song result renderers.
-- Track details and playback availability use `/player`.
-- Browse, next, queue and synchronized transcript requests are exposed through native commands.
-- Downloads use a native save dialog and only accept directly exposed audio URLs. Cipher-only and SABR streams are not bypassed. A track that cannot be downloaded directly will show an explanatory error.
+The app looks for a newer release when it starts and asks before installing it. `scripts/create-updater-manifest.mjs` writes the `latest.json` file it reads.
 
-InnerTube is an undocumented interface and can change without notice. Playback resolves audio with InnerTube's `/player` endpoint and feeds a directly accessible audio URL into Adi Music's existing audio engine. Cipher-only and SABR streams are reported as unsupported instead of being worked around. Availability depends on region, account, video restrictions and YouTube's current client requirements.
+## Backend
+
+`src-tauri/src` contains:
+
+- `discovery.rs`: commands behind the Discover page
+- `innertube/`: YouTube Music client (`client` for requests, `parse` for songs, `playlist`)
+- `itunes.rs`: fills gaps in song metadata
+- `ytdlp/`: optional use of an installed yt-dlp
+- `audio_response.rs`: format in which audio is handed to the web view, decoded by `src/lib/discovery/audio-download.ts`
+- `youtube_embed.rs`, `native_media.rs`, `discord.rs`, `updater.rs`: playback page, system media controls, Rich Presence, updates
+
+## Online playback and downloads
+
+- Songs stream through YouTube's embedded player.
+- Downloads use yt-dlp when it is installed (with ffmpeg for tags and artwork), and otherwise an audio URL that InnerTube exposes directly. yt-dlp also needs a JavaScript runtime: Deno, Node.js 20 or newer, or Bun. Cipher-only and SABR streams are not bypassed; such a track shows an error.
+- YouTube sometimes asks a connection to prove that it is not a bot. Downloads then fail until YouTube lifts the block; the app does not circumvent it. Search, song details and lyrics keep working.
+- Downloaded songs are stored in the library. yt-dlp downloads are also copied to `Music/Adi Music`.
+
+InnerTube is an undocumented interface and can change without notice. Availability depends on region, video restrictions and YouTube's current client requirements.
 
 Only download content you have permission to save, and follow YouTube's terms and applicable copyright law.

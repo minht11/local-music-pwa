@@ -1,80 +1,37 @@
 <script lang="ts">
 	import { browser } from '$app/env'
-	import { onMount } from 'svelte'
 	import { navigating, page } from '$app/state'
 	import Button from '#lib/components/Button.svelte'
 	import {
 		APP_DIALOGS_COMPONENTS_MAP,
 		APP_DIALOGS_KEYS,
 	} from '#lib/components/global-dialogs/dialogs.ts'
+	import { DialogsStore } from '#lib/components/global-dialogs/store.svelte.ts'
+	import { setDialogsStoreContext } from '#lib/components/global-dialogs/use-store.ts'
 	import Icon from '#lib/components/icon/Icon.svelte'
 	import LibraryNavigation from '#lib/components/LibraryNavigation.svelte'
 	import MenuRenderer, { setupGlobalMenu } from '#lib/components/menu/MenuRenderer.svelte'
 	import PlayerOverlay from '#lib/components/PlayerOverlay.svelte'
 	import Seo from '#lib/components/Seo.svelte'
-	import WelcomeScreen from '#lib/components/WelcomeScreen.svelte'
 	import SnackbarRenderer from '#lib/components/snackbar/SnackbarRenderer.svelte'
+	import { onViewTransitionPrepare } from '#lib/components/view-transitions.svelte.ts'
+	import WelcomeScreen from '#lib/components/WelcomeScreen.svelte'
 	import { isElementTextInput } from '#lib/helpers/input.ts'
-	import { registerServiceWorker } from '#lib/helpers/register-sw.ts'
-	import { isMobile } from '#lib/helpers/utils/ua.ts'
-	import { importLegacyFiles } from '#lib/library/scan-actions/directories.ts'
-	import { DialogsStore } from '#lib/stores/dialogs/store.svelte.ts'
-	import { setDialogsStoreContext } from '#lib/stores/dialogs/use-store.ts'
+	import { isMobile } from '#lib/platform/ua.ts'
 	import { PlayerStore } from '#lib/stores/player/player.svelte.ts'
 	import { setPlayerStoreContext } from '#lib/stores/player/use-store.ts'
-	import { onViewTransitionPrepare } from '#lib/view-transitions.svelte.ts'
+	import AudioDropZone from './layout/AudioDropZone.svelte'
 	import { setupAppInstallPromptListeners } from './layout/app-install-prompt.ts'
 	import {
 		type DirectoriesPermissionPromptSnackbarArg,
 		setupDirectoriesPermissionPrompt,
 	} from './layout/setup-directories-permission-prompt.svelte.ts'
 	import { setupTheme } from './layout/setup-theme.svelte.ts'
-	import { clearDiscordPresence, isDiscordPresenceEnabled, updateDiscordPresence } from '#lib/discovery/discord-presence.ts'
-	import { isDesktopApp } from '#lib/discovery/innertube.ts'
-
-	onMount(() => {
-		if (!browser || isDesktopApp()) return
-		void registerServiceWorker().catch((error: unknown) => {
-			console.error('[Adi Music] Service worker registration failed:', error)
-		})
-	})
 
 	// These context are in different files from their implementation
 	// to allow better trees shaking and inlining
 	const player = setPlayerStoreContext(new PlayerStore())
 	const dialogs = setDialogsStoreContext(new DialogsStore())
-	const discordPositionBucket = $derived(Math.floor(player.currentTime / 15))
-
-	const syncDiscordPresence = () => {
-		if (!browser || !isDesktopApp()) return
-		const track = player.activeTrack
-		if (!isDiscordPresenceEnabled() || !track) {
-			void clearDiscordPresence().catch(() => {})
-			return
-		}
-		void updateDiscordPresence({
-			title: track.name,
-			artist: track.artists?.join(', ') || 'Unknown artist',
-			album: track.album || undefined,
-			durationSeconds: player.duration,
-			positionSeconds: player.currentTime,
-			playing: player.playing,
-		}).catch((cause) => console.error('[Adi Music] Discord Rich Presence update failed:', cause))
-	}
-
-	onMount(() => {
-		window.addEventListener('adi-discord-presence-setting-change', syncDiscordPresence)
-		return () => window.removeEventListener('adi-discord-presence-setting-change', syncDiscordPresence)
-	})
-
-	$effect(() => {
-		player.activeTrack
-		player.playing
-		discordPositionBucket
-		player.duration
-		page.url.pathname
-		syncDiscordPresence()
-	})
 
 	$effect(() => () => {
 		// Cleanup
@@ -94,47 +51,7 @@
 	const { children } = $props()
 
 	let footerHeight = $state(0)
-	let isDraggingAudio = $state(false)
-	let dragDepth = 0
 	const isHandHeldDevice = isMobile()
-
-	const supportedAudioExtensions = new Set(['aac', 'mp3', 'ogg', 'wav', 'flac', 'm4a', 'opus', 'webm'])
-
-	const getAudioFiles = (transfer: DataTransfer): File[] =>
-		Array.from(transfer.files).filter((file) => {
-			const extension = file.name.split('.').pop()?.toLowerCase()
-			return Boolean(extension && supportedAudioExtensions.has(extension))
-		})
-
-	const handleFileDragEnter = (event: DragEvent) => {
-		if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return
-		event.preventDefault()
-		dragDepth += 1
-		isDraggingAudio = true
-	}
-
-	const handleFileDragOver = (event: DragEvent) => {
-		if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return
-		event.preventDefault()
-		if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
-	}
-
-	const handleFileDragLeave = (event: DragEvent) => {
-		if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return
-		event.preventDefault()
-		dragDepth = Math.max(0, dragDepth - 1)
-		if (dragDepth === 0) isDraggingAudio = false
-	}
-
-	const handleFileDrop = (event: DragEvent) => {
-		if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return
-		event.preventDefault()
-		dragDepth = 0
-		isDraggingAudio = false
-		const files = event.dataTransfer ? getAudioFiles(event.dataTransfer) : []
-		if (files.length > 0) void importLegacyFiles(files)
-		else snackbar('No supported audio files found.')
-	}
 
 	const isBottomNavShown = $derived(
 		isHandHeldDevice &&
@@ -143,7 +60,9 @@
 	)
 
 	const activeLibrarySlug = $derived.by(() => {
-		if (page.route.id?.startsWith('/(app)/discovery')) return 'discovery'
+		if (page.route.id?.startsWith('/(app)/discovery')) {
+			return 'discovery'
+		}
 		const slug = page.params.slug
 		return slug === 'albums' || slug === 'artists' || slug === 'playlists' ? slug : 'tracks'
 	})
@@ -212,10 +131,6 @@
 {/snippet}
 
 <svelte:window
-	ondragenter={handleFileDragEnter}
-	ondragover={handleFileDragOver}
-	ondragleave={handleFileDragLeave}
-	ondrop={handleFileDrop}
 	onkeydown={(e) => {
 		if (e.key === ' ' && !isElementTextInput(e.target)) {
 			e.preventDefault()
@@ -237,15 +152,7 @@
 
 {@render children()}
 
-{#if isDraggingAudio}
-	<div class="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-surface/75 p-6 backdrop-blur-sm">
-		<div class="flex w-full max-w-md flex-col items-center gap-3 rounded-3xl border-2 border-dashed border-primary bg-surfaceContainerHigh px-8 py-12 text-center shadow-xl">
-			<Icon type="folder" class="size-12 text-primary" />
-			<div class="text-title-lg">Drop to add to your library</div>
-			<div class="text-body-md text-onSurfaceVariant">Audio files will be imported and saved in your local library.</div>
-		</div>
-	</div>
-{/if}
+<AudioDropZone />
 
 <div
 	class="page-overlay-container safe-area-x pointer-events-none fixed inset-x-0 grid gap-y-2 overflow-hidden"

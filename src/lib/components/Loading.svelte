@@ -2,10 +2,10 @@
 	interface Props {
 		size?: number | string
 		center?: boolean
-		class?: string
+		class?: ClassValue
 	}
 
-	let { size = 32, center = false, class: className = '' }: Props = $props()
+	let { size = 32, center = false, class: className }: Props = $props()
 </script>
 
 <svg
@@ -13,10 +13,9 @@
 	height={size}
 	viewBox="0 0 48 48"
 	preserveAspectRatio="xMidYMid meet"
-	class="loading-svg {className}"
-	class:center={center}
+	class={['loading-svg', center && 'center', className]}
 	role="progressbar"
-	aria-label="Loading"
+	aria-label={m.loading()}
 >
 	<path fill="currentColor">
 		<animate
@@ -42,12 +41,15 @@
 	</path>
 </svg>
 
-
 <style>
-	svg.container { display: block; }
+	svg.container {
+		display: block;
+	}
 	svg.loading-svg {
 		display: block;
 		flex: 0 0 auto;
 	}
-	svg.center { margin-inline: auto; }
+	svg.center {
+		margin-inline: auto;
+	}
 </style>

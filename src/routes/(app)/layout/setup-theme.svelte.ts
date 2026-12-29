@@ -1,14 +1,19 @@
-import { isSafari } from '#lib/helpers/utils/ua.ts'
+import { applyCustomCssToDocument } from '#lib/platform/custom-css.ts'
+import { isSafari } from '#lib/platform/ua.ts'
 
 const artworkColorCache = new Map<string, number>()
 
 const getArtworkPrimaryColor = async (src: string): Promise<number | undefined> => {
 	const cached = artworkColorCache.get(src)
-	if (cached !== undefined) return cached
+	if (cached !== undefined) {
+		return cached
+	}
 
 	try {
 		const response = await fetch(src, { mode: 'cors', credentials: 'omit' })
-		if (!response.ok) return undefined
+		if (!response.ok) {
+			return undefined
+		}
 
 		const bitmap = await createImageBitmap(await response.blob())
 		const { getPrimaryColor, SMALL_ARTWORK_IMAGE_WIDTH } = await import(
@@ -19,7 +24,9 @@ const getArtworkPrimaryColor = async (src: string): Promise<number | undefined> 
 			canvas.width = SMALL_ARTWORK_IMAGE_WIDTH
 			canvas.height = SMALL_ARTWORK_IMAGE_WIDTH
 			const context = canvas.getContext('2d', { willReadFrequently: true })
-			if (!context) return undefined
+			if (!context) {
+				return undefined
+			}
 
 			const scale = Math.max(
 				SMALL_ARTWORK_IMAGE_WIDTH / bitmap.width,
@@ -44,7 +51,9 @@ const getArtworkPrimaryColor = async (src: string): Promise<number | undefined> 
 				artworkColorCache.set(src, color)
 				if (artworkColorCache.size > 64) {
 					const oldest = artworkColorCache.keys().next().value
-					if (oldest !== undefined) artworkColorCache.delete(oldest)
+					if (oldest !== undefined) {
+						artworkColorCache.delete(oldest)
+					}
 				}
 			}
 			return color
@@ -87,26 +96,15 @@ const updateWindowTileBarColor = (isDark: boolean) => {
 }
 
 export const setupTheme = (): void => {
-
-	// Apply saved user CSS on every route, not only while Settings is mounted.
-	const applyCustomCss = () => {
-		let styleElement = document.getElementById('adi-music-custom-css') as HTMLStyleElement | null
-		if (!styleElement) {
-			styleElement = document.createElement('style')
-			styleElement.id = 'adi-music-custom-css'
-			document.head.append(styleElement)
-		}
-		styleElement.textContent = localStorage.getItem('adi-music-custom-css-enabled') !== 'false' ? localStorage.getItem('adi-music-custom-css') ?? '' : ''
-	}
-	applyCustomCss()
-	window.addEventListener('adi-music-custom-css-change', applyCustomCss)
+	$effect(applyCustomCssToDocument)
 
 	const player = usePlayer()
 	const mainStore = useMainStore()
 	let updateGeneration = 0
 
 	$effect.pre(() => {
-		const generation = ++updateGeneration
+		updateGeneration += 1
+		const generation = updateGeneration
 		const isDark = true
 		const pickArtwork = mainStore.pickColorFromArtwork
 		const artworkArgb = pickArtwork ? player.activeTrack?.primaryColor : undefined
@@ -119,10 +117,14 @@ export const setupTheme = (): void => {
 				(artworkSrc ? await getArtworkPrimaryColor(artworkSrc) : undefined) ??
 				customPalette
 
-			if (generation !== updateGeneration) return
+			if (generation !== updateGeneration) {
+				return
+			}
 
 			const { updateThemeCssVariables } = await import('#lib/theme.ts')
-			if (generation !== updateGeneration) return
+			if (generation !== updateGeneration) {
+				return
+			}
 
 			updateThemeCssVariables(argbOrHex ?? null, isDark)
 			updateWindowTileBarColor(isDark)

@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDatabase } from '#lib/db/database.ts'
+import { FAVORITE_PLAYLIST_ID, type UnknownTrack } from '#lib/db/entities.ts'
 import {
 	clearDatabaseStores,
 	dbGetAllAndExpectLength,
 	expectToBeDefined,
-} from '#lib/helpers/test-helpers.ts'
+} from '#lib/db/test-helpers.ts'
 import {
 	createPlaylist,
 	dbAddTracksToPlaylistsWithTx,
@@ -20,9 +21,8 @@ import {
 	updatePlaylist,
 } from '#lib/library/playlists-actions.ts'
 import { dbImportTrack } from '#lib/library/scan-actions/scanner/steps/import-track.ts'
-import { FAVORITE_PLAYLIST_ID, type UnknownTrack } from '#lib/library/types.ts'
 
-vi.mock('#lib/components/snackbar/snackbar.ts', () => ({
+vi.mock('#lib/notifications/snackbar.ts', () => ({
 	snackbar: Object.assign(vi.fn(), {
 		unexpectedError: vi.fn(),
 	}),

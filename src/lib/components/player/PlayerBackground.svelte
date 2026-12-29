@@ -4,7 +4,7 @@
 	const player = usePlayer()
 	const { class: className }: { class?: ClassValue } = $props()
 
-	type KawarpRenderer = {
+	interface KawarpRenderer {
 		loadImage: (source: string) => Promise<void>
 		start: () => void
 		dispose: () => void
@@ -20,7 +20,9 @@
 
 		void (async () => {
 			const { Kawarp } = await import('@kawarp/core')
-			if (disposed) return
+			if (disposed) {
+				return
+			}
 
 			instance = new Kawarp(canvas, {
 				warpIntensity: 1.0,
@@ -49,7 +51,9 @@
 		const source = player.artworkSrc
 		const current = renderer
 
-		if (!current || !source || source === lastSource) return
+		if (!(current && source) || source === lastSource) {
+			return
+		}
 
 		lastSource = source
 		void current.loadImage(source).catch((error: unknown) => {

@@ -1,5 +1,6 @@
 import { getDatabase } from '#lib/db/database.ts'
 import { createPageQuery, type PageQueryResult } from '#lib/db/query/page-query.svelte.ts'
+import { isMetadataOnlyTrack } from './discovery-tracks.ts'
 
 export const createTracksCountPageQuery = (): Promise<PageQueryResult<number>> =>
 	createPageQuery({
@@ -10,16 +11,9 @@ export const createTracksCountPageQuery = (): Promise<PageQueryResult<number>> =
 			let count = 0
 
 			for await (const cursor of tx.store) {
-				const track = cursor.value
-				const hasNonEmptyAudioFile =
-					typeof track.file === 'object' &&
-					track.file !== null &&
-					'size' in track.file &&
-					typeof track.file.size === 'number' &&
-					track.file.size > 0
-				const metadataOnlyDiscovery =
-					track.uuid.startsWith('discovery:') && !hasNonEmptyAudioFile
-				if (!metadataOnlyDiscovery) count += 1
+				if (!isMetadataOnlyTrack(cursor.value)) {
+					count += 1
+				}
 			}
 
 			return count

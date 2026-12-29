@@ -1,14 +1,14 @@
 import { getDatabase } from '#lib/db/database.ts'
-import { type FileEntity, getFileHandlesRecursively } from '#lib/helpers/file-system.ts'
-import { sha256Hex } from '#lib/helpers/hash.ts'
-import { SerialQueue } from '#lib/helpers/serial-queue.ts'
-import { dbRemoveTracks } from '#lib/library/remove.ts'
 import {
 	CURRENT_METADATA_VERSION,
 	type ImageRecord,
 	LEGACY_NO_NATIVE_DIRECTORY,
 	type Track,
-} from '#lib/library/types.ts'
+} from '#lib/db/entities.ts'
+import { sha256Hex } from '#lib/helpers/hash.ts'
+import { SerialQueue } from '#lib/helpers/serial-queue.ts'
+import { dbRemoveTracks } from '#lib/library/remove.ts'
+import { type FileEntity, getFileHandlesRecursively } from '#lib/platform/file-system.ts'
 import { createImageRecord } from './steps/create-image-record.ts'
 import { dbImportTrack } from './steps/import-track.ts'
 import { parseTrackMetadata } from './steps/parse-track-metadata.ts'
@@ -97,7 +97,13 @@ class TrackProcessor {
 		void this.#artworkQueue
 			.enqueue(async () => {
 				const imageBlob = parsed.imageBlob
-				const artwork = imageBlob ? await this.#resolveArtwork(imageBlob) : undefined
+				// A broken cover must not keep the song itself out of the library.
+				const artwork = imageBlob
+					? await this.#resolveArtwork(imageBlob).catch((err: unknown) => {
+							console.warn('Could not read artwork', err)
+							return undefined
+						})
+					: undefined
 
 				void this.#importQueue.enqueue(async () => {
 					try {
@@ -179,7 +185,7 @@ class StatusTracker {
 
 	#postMessage = (finished: boolean): void => {
 		const message: TracksScanMessage = {
-			finished,
+			status: finished ? 'finished' : 'progress',
 			count: {
 				newlyImported: this.newlyImported,
 				current: this.current,
@@ -266,6 +272,10 @@ const scanExistingDirectory = async (handles: FileEntity[], directoryId: number)
 				handle as FileSystemFileHandle,
 				possibleExistingTracks,
 			)
+			if (existingTrack) {
+				// The file exists, so the track stays even if reading it fails below.
+				scannedTracksIds.add(existingTrack.id)
+			}
 
 			const unwrappedFile = handle instanceof File ? handle : await handle.getFile()
 
@@ -275,7 +285,6 @@ const scanExistingDirectory = async (handles: FileEntity[], directoryId: number)
 				unwrappedFile.lastModified <= existingTrack.scannedAt &&
 				existingTrack.metadataVersion === CURRENT_METADATA_VERSION
 			) {
-				scannedTracksIds.add(existingTrack.id)
 				tracker.sendMsg(false)
 
 				continue

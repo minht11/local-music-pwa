@@ -17,6 +17,7 @@
 		class?: ClassValue
 		tabindex?: number
 		ariaLabel?: string
+		'aria-current'?: 'page'
 		tooltip?: string
 		children?: Snippet
 		onclick?: (event: MouseEvent) => void

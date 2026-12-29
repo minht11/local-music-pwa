@@ -10,7 +10,26 @@ import { logChunkSizePlugin } from './lib/vite-log-chunk-size.ts'
 
 const env = loadEnv('production', process.cwd(), 'PUBLIC_')
 
+/** Names the offline cache, so every build needs its own. */
+const BUILD_VERSION = Date.now().toString()
+
 const CSS_FILE_RE = /\.css$/
+
+const COVER_HOSTS = [
+	'https://*.mzstatic.com',
+	'https://*.ytimg.com',
+	'https://*.googleusercontent.com',
+	'https://*.ggpht.com',
+] as const
+
+const ANIMATED_COVER_HOSTS = [
+	'https://artwork.m8tec.top',
+	'https://*.mzstatic.com',
+	'https://*.apple.com',
+] as const
+
+/** Without these Tauri falls back to a slower channel that cannot carry binary data on macOS. */
+const DESKTOP_IPC_SOURCES = ['ipc:', 'http://ipc.localhost'] as const
 
 const getAutoImportPlugin = (dts: string | false = false) =>
 	AutoImport({
@@ -20,9 +39,9 @@ const getAutoImportPlugin = (dts: string | false = false) =>
 				'i18n:messages': [['*', 'm']],
 				'#lib/stores/player/use-store.ts': ['usePlayer'],
 				'#lib/stores/main/use-store.ts': ['useMainStore'],
-				'#lib/stores/dialogs/use-store.ts': ['useDialogsStore'],
+				'#lib/components/global-dialogs/use-store.ts': ['useDialogsStore'],
 				'#lib/components/menu/MenuRenderer.svelte': ['useMenu'],
-				'#lib/components/snackbar/snackbar.ts': ['snackbar'],
+				'#lib/notifications/snackbar.ts': ['snackbar'],
 				'tiny-invariant': [['default', 'invariant']],
 				svelte: ['untrack'],
 			},
@@ -55,12 +74,11 @@ export default defineConfig(async ({ command, isPreview }): Promise<UserConfig> 
 		// Tell Vitest to use the `browser` entry points in `package.json` files, even though it's running in Node
 		resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
 		define: {
+			__BUILD_VERSION__: JSON.stringify(BUILD_VERSION),
 			__IMPORT_MAP_LOADER_SCRIPT__: JSON.stringify(i18n.importMapLoader.scriptContent),
 		},
 		build: {
 			// M3 Svelte emits progressive CSS that Lightning CSS currently parses incorrectly.
-			// Disable build minification so the generated component styles remain valid.
-			minify: false,
 			cssMinify: false,
 			target: ['chrome130', 'safari18'],
 			rolldownOptions: {
@@ -103,6 +121,7 @@ export default defineConfig(async ({ command, isPreview }): Promise<UserConfig> 
 					relative: false,
 				},
 				outDir: './.generated/svelte-kit',
+				version: { name: BUILD_VERSION },
 				adapter: adapter({
 					fallback: env.PUBLIC_FALLBACK_PAGE || '/200.html',
 				}),
@@ -115,54 +134,24 @@ export default defineConfig(async ({ command, isPreview }): Promise<UserConfig> 
 							'https://www.youtube.com',
 							'http://localhost:*',
 						],
-						'script-src': [
-							'self',
-							'https://cdn.jsdelivr.net',
-							...i18n.importMapLoader.cspHashes,
-						],
+						'script-src': ['self', ...i18n.importMapLoader.cspHashes],
 						'worker-src': ['self', 'blob:'],
 						'style-src': ['self', 'unsafe-inline'],
 						'img-src': [
 							'self',
 							'blob:',
-							'https://artwork.m8tec.top',
+							...COVER_HOSTS,
+							// Covers of tracks saved by earlier versions.
 							'https://*.audius.co',
-							'https://*.mzstatic.com',
-							'https://*.apple.com',
-							'https://i.ytimg.com',
-							'https://*.ytimg.com',
 						],
-						'media-src': [
-							'self',
-							'blob:',
-							'https://artwork.m8tec.top',
-							'https://*.mzstatic.com',
-							'https://mvod.itunes.apple.com',
-							'https://*.itunes.apple.com',
-							'https://*.apple.com',
-							'https://*.audius.co',
-							'https://*.googlevideo.com',
-							'https://inv.nadeko.net',
-							'https://invidious.nerdvpn.de',
-							'https://yt.chocolatemoo53.com',
-							'https://invidious.tiekoetter.com',
-						],
+						'media-src': ['self', 'blob:', ...ANIMATED_COVER_HOSTS],
 						'font-src': ['self'],
 						'connect-src': [
 							'self',
-							'https://ytmusic.adidotzip.me',
+							...DESKTOP_IPC_SOURCES,
 							'https://lyrics.adi.rest',
-							'https://artwork.m8tec.top',
-							'https://*.mzstatic.com',
-							'https://mvod.itunes.apple.com',
-							'https://*.itunes.apple.com',
-							'https://*.apple.com',
-							'https://cdn.jsdelivr.net',
-							'https://*.audius.co',
-							'https://inv.nadeko.net',
-							'https://invidious.nerdvpn.de',
-							'https://yt.chocolatemoo53.com',
-							'https://invidious.tiekoetter.com',
+							...COVER_HOSTS,
+							...ANIMATED_COVER_HOSTS,
 						],
 						'form-action': ['none'],
 						'manifest-src': ['self'],

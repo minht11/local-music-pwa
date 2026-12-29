@@ -17,7 +17,9 @@
 	let error = $state('')
 
 	const onSubmitHandler = async (event: SubmitEvent) => {
-		if (busy) return
+		if (busy) {
+			return
+		}
 
 		const formData = new FormData(event.target as HTMLFormElement)
 		const value = String(formData.get('playlistUrl') ?? '')
@@ -28,12 +30,15 @@
 			const imported = await importYouTubeMusicPlaylist(value)
 			snackbar({
 				id: `youtube-playlist-import-${imported.playlistId}`,
-				message: `Imported ${imported.importedCount} tracks into "${imported.name}".`,
+				message: m.youtubeImportDone({
+					count: imported.importedCount,
+					name: imported.name,
+				}),
 			})
 			playlistUrl = ''
 			open.close()
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Could not import this playlist.'
+			error = cause instanceof Error ? cause.message : m.youtubeImportErrorGeneric()
 		} finally {
 			busy = false
 		}
@@ -43,11 +48,11 @@
 <CommonDialog
 	{open}
 	icon="playlist"
-	title="Import from YouTube Music"
+	title={m.youtubeImportTitle()}
 	buttons={() => [
 		{ title: m.libraryCancel() },
 		{
-			title: busy ? 'Importing…' : 'Import playlist',
+			title: busy ? m.youtubeImportInProgress() : m.youtubeImportSubmit(),
 			type: 'submit',
 		},
 	]}
@@ -57,15 +62,12 @@
 		<TextField
 			bind:value={playlistUrl}
 			name="playlistUrl"
-			placeholder="Paste a public YouTube Music playlist link"
+			placeholder={m.youtubeImportPlaceholder()}
 			required
 		/>
 		<p class="text-body-sm text-onSurfaceVariant">
-			Tracks are added to your Library with their metadata and can be streamed online. Audio is only saved offline when you choose Download playlist.
+			{m.youtubeImportExplanation()}
 		</p>
-		{#if busy}
-			<p class="text-body-sm text-onSurfaceVariant">Importing playlist metadata…</p>
-		{/if}
 		{#if error}
 			<p role="alert" class="text-body-sm text-error">{error}</p>
 		{/if}

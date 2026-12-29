@@ -1,7 +1,4 @@
-import type { IDBPTransaction } from 'idb'
-import { type AppDB, getDatabase } from '#lib/db/database.ts'
-import { type DatabaseChangeDetails, dispatchDatabaseChangedEvent } from '#lib/db/events.ts'
-import { dbDeleteOrphanedImagesWithTx } from '#lib/library/images.ts'
+import { getDatabase } from '#lib/db/database.ts'
 import {
 	type Album,
 	type Artist,
@@ -9,20 +6,40 @@ import {
 	type Track,
 	UNKNOWN_ITEM,
 	type UnknownTrack,
-} from '#lib/library/types.ts'
+} from '#lib/db/entities.ts'
+import { type DatabaseChangeDetails, dispatchDatabaseChangedEvent } from '#lib/db/events.ts'
+import { dbDeleteOrphanedImagesWithTx } from '#lib/library/artwork/images.ts'
+import { isMetadataOnlyTrack } from '#lib/library/discovery-tracks.ts'
+import {
+	dbRemoveUnusedAlbumsWithTx,
+	dbRemoveUnusedArtistsWithTx,
+	type TrackOperationsTransaction,
+} from '#lib/library/remove.ts'
 
-type ImportTrackTx = IDBPTransaction<
-	AppDB,
-	('tracks' | 'albums' | 'artists' | 'playlistEntries' | 'images')[],
-	'readwrite'
->
+/** Keeps the cover of an album until none of its tracks has it anymore. */
+const getAlbumImageHash = async (
+	tx: TrackOperationsTransaction,
+	album: Album | undefined,
+	track: Track,
+): Promise<string | undefined> => {
+	if (!album?.imageHash || album.imageHash === track.imageHash || !track.imageHash) {
+		return album?.imageHash ?? track.imageHash
+	}
 
-const dbImportAlbum = async (tx: ImportTrackTx, track: Track) => {
+	const albumTracks = await tx.objectStore('tracks').index('album').getAll(album.name)
+
+	return albumTracks.some(({ imageHash }) => imageHash === album.imageHash)
+		? album.imageHash
+		: track.imageHash
+}
+
+const dbImportAlbum = async (tx: TrackOperationsTransaction, track: Track) => {
 	const albumName = track.album
 
 	const store = tx.objectStore('albums')
 
 	const existingAlbum = await store.index('name').get(albumName)
+	const imageHash = await getAlbumImageHash(tx, existingAlbum, track)
 	const updatedAlbum: Omit<Album, 'id'> = existingAlbum
 		? {
 				...existingAlbum,
@@ -30,17 +47,16 @@ const dbImportAlbum = async (tx: ImportTrackTx, track: Track) => {
 					(artist) => artist !== UNKNOWN_ITEM,
 				),
 				year: existingAlbum.year ?? track.year,
-				imageHash: existingAlbum.imageHash ?? track.imageHash,
+				imageHash,
 				// Drop any legacy inline blob once the album points at the images store.
-				image:
-					(existingAlbum.imageHash ?? track.imageHash) ? undefined : existingAlbum.image,
+				image: imageHash ? undefined : existingAlbum.image,
 			}
 		: {
 				uuid: crypto.randomUUID(),
 				name: albumName,
 				artists: track.artists,
 				year: track.year,
-				imageHash: track.imageHash,
+				imageHash,
 			}
 
 	const albumId = await store.put(updatedAlbum as Album)
@@ -54,7 +70,7 @@ const dbImportAlbum = async (tx: ImportTrackTx, track: Track) => {
 	return change
 }
 
-const dbImportArtist = async (tx: ImportTrackTx, artistName: string) => {
+const dbImportArtist = async (tx: TrackOperationsTransaction, artistName: string) => {
 	const store = tx.objectStore('artists')
 
 	const existingArtistId = await store.index('name').getKey(artistName)
@@ -78,11 +94,11 @@ const dbImportArtist = async (tx: ImportTrackTx, artistName: string) => {
 	return change
 }
 
-const dbImportArtists = (tx: ImportTrackTx, artistNames: string[]) =>
+const dbImportArtists = (tx: TrackOperationsTransaction, artistNames: string[]) =>
 	Promise.all(artistNames.map(async (artist) => dbImportArtist(tx, artist)))
 
 const dbPutImageIfAbsentWithTx = async (
-	tx: ImportTrackTx,
+	tx: TrackOperationsTransaction,
 	imageRecord: ImageRecord,
 ): Promise<DatabaseChangeDetails | undefined> => {
 	const store = tx.objectStore('images')
@@ -109,18 +125,16 @@ export const dbImportTrack = async (
 ): Promise<number> => {
 	const db = await getDatabase()
 	const tx = db.transaction(
-		['tracks', 'albums', 'artists', 'playlistEntries', 'images'],
+		['tracks', 'albums', 'artists', 'playlistEntries', 'playHistory', 'images'],
 		'readwrite',
 	)
 
 	const tracksStore = tx.objectStore('tracks')
 
-	// Capture the previous artwork reference before overwriting, so we can GC it
-	// if this rescan changed the embedded cover.
-	const oldImageHash =
-		existingTrackId === undefined
-			? undefined
-			: (await tracksStore.get(existingTrackId))?.imageHash
+	// Captured before overwriting, so that whatever only the old tags referred to
+	// can be removed.
+	const previousTrack =
+		existingTrackId === undefined ? undefined : await tracksStore.get(existingTrackId)
 
 	const record =
 		existingTrackId === undefined
@@ -140,16 +154,7 @@ export const dbImportTrack = async (
 
 	// Metadata-only Discovery entries belong to their playlist, not the Library.
 	// Create artist and album entities only when the track has real offline audio.
-	const hasNonEmptyAudioFile =
-		typeof metadata.file === 'object' &&
-		metadata.file !== null &&
-		'size' in metadata.file &&
-		typeof metadata.file.size === 'number' &&
-		metadata.file.size > 0
-	const isMetadataOnlyDiscoveryTrack =
-		metadata.uuid.startsWith('discovery:') && !hasNonEmptyAudioFile
-
-	if (!isMetadataOnlyDiscoveryTrack) {
+	if (!isMetadataOnlyTrack(metadata)) {
 		const [nextAlbumChange, nextArtistsChanges] = await Promise.all([
 			dbImportAlbum(tx, track),
 			dbImportArtists(tx, track.artists),
@@ -158,19 +163,21 @@ export const dbImportTrack = async (
 		artistsChanges = nextArtistsChanges
 	}
 
-	// Index counts now reflect the new track + album references, so an old image
-	// that nothing else points at is safely orphaned.
-	const imageGcChanges =
-		oldImageHash && oldImageHash !== metadata.imageHash
-			? await dbDeleteOrphanedImagesWithTx(
-					{
-						tracksByImage: tx.objectStore('tracks').index('imageHash'),
-						albumsByImage: tx.objectStore('albums').index('imageHash'),
-						imagesStore: tx.objectStore('images'),
-					},
-					[oldImageHash],
-				)
-			: []
+	// Index counts now reflect the new track, so rows nothing else points at are orphaned.
+	const orphanChanges: DatabaseChangeDetails[] = []
+	if (previousTrack) {
+		const removedAlbums = await dbRemoveUnusedAlbumsWithTx(tx, [previousTrack.album])
+		const removedArtists = await dbRemoveUnusedArtistsWithTx(tx, previousTrack.artists)
+		const removedImages = await dbDeleteOrphanedImagesWithTx(
+			{
+				tracksByImage: tx.objectStore('tracks').index('imageHash'),
+				albumsByImage: tx.objectStore('albums').index('imageHash'),
+				imagesStore: tx.objectStore('images'),
+			},
+			[previousTrack.imageHash, ...removedAlbums.imageHashes],
+		)
+		orphanChanges.push(...removedAlbums.changes, ...removedArtists, ...removedImages)
+	}
 
 	await tx.done
 
@@ -183,7 +190,7 @@ export const dbImportTrack = async (
 		albumChange,
 		...artistsChanges,
 		imageChange,
-		...imageGcChanges,
+		...orphanChanges,
 	])
 
 	return trackId

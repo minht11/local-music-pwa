@@ -36,7 +36,7 @@
 		<header data-dialog-header class="flex items-center justify-between px-6 py-6">
 			<div class="text-headline-sm">{m.equalizerTitle()}</div>
 
-			<Switch bind:checked={eq.enabled} />
+			<Switch bind:checked={eq.enabled} label={m.equalizerTitle()} />
 		</header>
 	{/snippet}
 
@@ -72,6 +72,7 @@
 						</span>
 						<div class="h-40">
 							<Slider
+								label={band.label}
 								vertical
 								min={EQ_MIN_GAIN}
 								max={EQ_MAX_GAIN}

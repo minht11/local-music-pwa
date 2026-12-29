@@ -1,5 +1,5 @@
+import type { PlayHistorySnapshot } from '#lib/db/entities.ts'
 import { dbAddToPlayHistory } from '#lib/library/play-history-actions.ts'
-import type { PlayHistorySnapshot } from '#lib/library/types.ts'
 
 const TIME_THRESHOLD_SECONDS = 30
 const PERCENT_THRESHOLD = 0.5

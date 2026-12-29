@@ -21,10 +21,7 @@
 					"name": "adi (1)",
 					"position": {
 						"scale": 0.52,
-						"translation-in-points": [
-							-13.029339046240011,
-							-4
-						]
+						"translation-in-points": [-13.029339046240011, -4]
 					}
 				},
 				{
@@ -73,10 +70,7 @@
 					"name": "adi",
 					"position": {
 						"scale": 0.52,
-						"translation-in-points": [
-							0,
-							0.00002639999991060904
-						]
+						"translation-in-points": [0, 0.00002639999991060904]
 					}
 				}
 			],

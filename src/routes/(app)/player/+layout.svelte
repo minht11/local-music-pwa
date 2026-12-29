@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { ButtonGroup, Button as NophButton } from 'noph-ui'
+	import { fade } from 'svelte/transition'
 	import { goto } from '$app/navigation'
 	import { resolve } from '$app/paths'
 	import { page } from '$app/state'
-import { fade } from 'svelte/transition'
 	import BackButton from '#lib/components/BackButton.svelte'
 	import Button from '#lib/components/Button.svelte'
 	import Header from '#lib/components/Header.svelte'
@@ -11,17 +12,17 @@ import { fade } from 'svelte/transition'
 	import ListDetailsLayout from '#lib/components/ListDetailsLayout.svelte'
 	import PlayerDiscoveryActions from '#lib/components/player/buttons/PlayerDiscoveryActions.svelte'
 	import PlayerFavoriteButton from '#lib/components/player/buttons/PlayerFavoriteButton.svelte'
+	import LyricsSection from '#lib/components/player/LyricsSection.svelte'
 	import MainControls from '#lib/components/player/MainControls.svelte'
 	import PlayerArtwork from '#lib/components/player/PlayerArtwork.svelte'
 	import PlayerBackground from '#lib/components/player/PlayerBackground.svelte'
-	import LyricsSection from '#lib/components/player/LyricsSection.svelte'
 	import Timeline from '#lib/components/player/Timeline.svelte'
 	import ScrollContainer from '#lib/components/ScrollContainer.svelte'
 	import Slider from '#lib/components/Slider.svelte'
-	import { Button as NophButton, ButtonGroup } from 'noph-ui'
-	import { initPageQueries } from '#lib/db/query/page-query.svelte.js'
-	import { formatArtists, getItemLanguage } from '#lib/helpers/utils/text.ts'
-	import { clearPlayHistory } from '#lib/library/play-history-actions.js'
+	import { initPageQueries } from '#lib/db/query/page-query.svelte.ts'
+	import { getItemLanguage } from '#lib/helpers/utils/text.ts'
+	import { formatArtists } from '#lib/library/format.ts'
+	import { clearPlayHistory } from '#lib/library/play-history-actions.ts'
 	import type { BuiltinEqPresetKey } from '#lib/stores/player/equalizer.svelte.ts'
 	import HistoryList from './HistoryList.svelte'
 	import { getLayoutProps } from './layout-props.ts'
@@ -37,20 +38,24 @@ import { fade } from 'svelte/transition'
 
 	$effect(() => {
 		if (!player.activeTrack) {
-			void goto(resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' }), { replaceState: true })
+			void goto(resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' }), {
+				replace: true,
+			})
 		}
 	})
 	let isAudioControlsOpen = $state(false)
 	let isLyricsTabOpen = $state(true)
-	let activePlayerTab = $state('lyrics')
-
-	$effect(() => {
-		activePlayerTab = isLyricsTabOpen ? 'lyrics' : isSelectedTabQueue ? 'queue' : 'history'
-	})
-
 	const isSelectedTabQueue = $derived(
 		page.route.id === '/(app)/player' || page.route.id === '/(app)/player/queue',
 	)
+
+	let activePlayerTab = $derived.by(() => {
+		if (isLyricsTabOpen) {
+			return 'lyrics'
+		}
+
+		return isSelectedTabQueue ? 'queue' : 'history'
+	})
 
 	const { isCompactHorizontal, isCompactVertical, layoutMode } = $derived(
 		getLayoutProps(page.route.id),
@@ -126,10 +131,7 @@ import { fade } from 'svelte/transition'
 		<div class="relative z-1 mt-2 flex w-full flex-col [grid-area:controls]">
 			<div class="controls-switcher">
 				{#if isAudioControlsOpen}
-					<div
-						class="flex min-h-38 flex-col justify-center gap-2 px-4"
-						in:fade={{ duration: 140 }}
-					>
+					<div class="flex min-h-38 flex-col justify-center gap-2 px-4" in:fade={{ duration: 140 }}>
 						{#if player.canChangeVolume}
 							<div
 								class="grid grid-cols-[max-content_minmax(0,1fr)_max-content] items-center gap-2"
@@ -140,7 +142,7 @@ import { fade } from 'svelte/transition'
 									onclick={() => (player.volume -= 10)}
 								/>
 
-								<Slider bind:value={player.volume} />
+								<Slider label={m.playerVolume()} bind:value={player.volume} />
 
 								<IconButton
 									icon="volumeHigh"
@@ -167,10 +169,7 @@ import { fade } from 'svelte/transition'
 						</Button>
 					</div>
 				{:else}
-					<div
-						class="flex flex-col gap-6 px-4 py-5"
-						in:fade={{ duration: 140 }}
-					>
+					<div class="flex flex-col gap-6 px-4 py-5" in:fade={{ duration: 140 }}>
 						<Timeline class="w-full" />
 
 						<MainControls class="w-full justify-between" />
@@ -193,11 +192,10 @@ import { fade } from 'svelte/transition'
 					{/if}
 				</Button>
 
-
 				{#if layoutMode === 'list'}
 					<Button
 						as="a"
-					href={resolve('/(app)/player/queue')}
+						href={resolve('/(app)/player/queue')}
 						kind="toned-low"
 						class="col-start-2 min-w-0 gap-1 px-3 text-label-md [&_svg]:size-5"
 						onclick={() => (isLyricsTabOpen = true)}
@@ -207,7 +205,7 @@ import { fade } from 'svelte/transition'
 					</Button>
 					<Button
 						as="a"
-					href={resolve('/(app)/player/queue')}
+						href={resolve('/(app)/player/queue')}
 						kind="toned-low"
 						class="col-start-3 min-w-0 gap-1 px-3 text-label-md [&_svg]:size-5"
 						onclick={() => (isLyricsTabOpen = false)}
@@ -243,20 +241,35 @@ import { fade } from 'svelte/transition'
 					selection="single"
 					required
 					bind:value={activePlayerTab}
-					aria-label="Player views"
+					aria-label={m.playerViews()}
 					class="player-view-tabs w-auto max-w-[calc(100vw-5rem)] rounded-full p-1 backdrop-blur-2xl"
 				>
-					<NophButton value="queue" size="s" onclick={() => {
+					<NophButton
+						value="queue"
+						size="s"
+						onclick={() => {
 						isLyricsTabOpen = false
 						void goto(resolve('/(app)/player/queue'), { replace: true })
-					}}>{m.queue()}</NophButton>
-					<NophButton value="history" size="s" onclick={() => {
+					}}
+						>{m.queue()}</NophButton
+					>
+					<NophButton
+						value="history"
+						size="s"
+						onclick={() => {
 						isLyricsTabOpen = false
 						void goto(resolve('/(app)/player/history'), { replace: true })
-					}}>{m.playerHistory()}</NophButton>
-					<NophButton value="lyrics" size="s" onclick={() => {
+					}}
+						>{m.playerHistory()}</NophButton
+					>
+					<NophButton
+						value="lyrics"
+						size="s"
+						onclick={() => {
 						isLyricsTabOpen = true
-					}}>{m.playerLyrics()}</NophButton>
+					}}
+						>{m.playerLyrics()}</NophButton
+					>
 				</ButtonGroup>
 			</div>
 
@@ -271,7 +284,9 @@ import { fade } from 'svelte/transition'
 		</Header>
 
 		<div class="flex w-full grow flex-col">
-			<div class="flex min-h-0 grow p-4 pb-[calc(calc(var(--spacing, 0.25rem) * 4)+var(--safe-area-max-inset-bottom))]">
+			<div
+				class="flex min-h-0 grow p-4 pb-[calc(calc(var(--spacing, 0.25rem) * 4)+var(--safe-area-max-inset-bottom))]"
+			>
 				{#if isLyricsTabOpen}
 					<div class="min-h-0 w-full flex-1">
 						<LyricsSection />
@@ -289,17 +304,17 @@ import { fade } from 'svelte/transition'
 <div class="relative isolate flex min-h-dvh w-full flex-col overflow-hidden">
 	<PlayerBackground class="fixed inset-0 z-0" />
 	<div class="relative z-1 flex min-h-dvh w-full flex-1 flex-col">
-<ListDetailsLayout
-	id="full-player"
-	mode={layoutMode}
-	class={[
+		<ListDetailsLayout
+			id="full-player"
+			mode={layoutMode}
+			class={[
 		'relative z-1 grow active-view-player:view-name-[pl-card]',
 	]}
-	list={playerSnippet}
-	details={queueSnippet}
-	noListStableGutter
-	noPlayerOverlayPadding
-/>
+			list={playerSnippet}
+			details={queueSnippet}
+			noListStableGutter
+			noPlayerOverlayPadding
+		/>
 	</div>
 </div>
 
@@ -330,7 +345,11 @@ import { fade } from 'svelte/transition'
 	:global(.player-view-tabs button[data-state='on']),
 	:global(.player-view-tabs [role='radio'][aria-checked='true']) {
 		background: color-mix(in srgb, var(--color-secondaryContainer) 72%, transparent) !important;
-		background-color: color-mix(in srgb, var(--color-secondaryContainer) 72%, transparent) !important;
+		background-color: color-mix(
+			in srgb,
+			var(--color-secondaryContainer) 72%,
+			transparent
+		) !important;
 		color: var(--color-onSecondaryContainer) !important;
 	}
 	.player-content {
@@ -343,7 +362,10 @@ import { fade } from 'svelte/transition'
 	}
 
 	.player-content-horizontal {
-		grid-template-columns: 1fr minmax(0, calc(var(--spacing, 0.25rem) * 75)) minmax(0, calc(var(--spacing, 0.25rem) * 125)) 1fr;
+		grid-template-columns: 1fr minmax(0, calc(var(--spacing, 0.25rem) * 75)) minmax(
+				0,
+				calc(var(--spacing, 0.25rem) * 125)
+			) 1fr;
 		grid-template-rows: max-content 1fr;
 		grid-template-areas:
 			'header header header header'
@@ -372,7 +394,6 @@ import { fade } from 'svelte/transition'
 	}
 
 	.player-controls-footer {
-		min-width: 0;
 		column-gap: 0.5rem;
 		min-width: 0;
 		margin-top: clamp(calc(var(--spacing, 0.25rem) * 4), 3dvh, calc(var(--spacing, 0.25rem) * 6));

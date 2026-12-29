@@ -61,6 +61,11 @@ export class SourceQueue implements UpcomingList {
 		return this.#entries[this.#nextIndex - 1]
 	}
 
+	/** Every row that navigation can still reach, already played ones included. */
+	get trackIds(): number[] {
+		return this.#entries.map((entry) => entry.trackId)
+	}
+
 	get upcomingCount(): number {
 		return this.#entries.length - this.#nextIndex
 	}

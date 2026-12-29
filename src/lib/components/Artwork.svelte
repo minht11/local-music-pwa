@@ -53,7 +53,12 @@
 			}}
 		>
 	{:else if fallbackIcon === 'musicNote'}
-		<img src="/icons/adi-music.svg" alt={alt ? `${alt} artwork unavailable` : 'Adi Music'} class="size-full object-cover" draggable="false">
+		<img
+			src="/icons/adi-music.svg"
+			alt={alt ?? ''}
+			class="size-full object-cover"
+			draggable="false"
+		>
 	{:else if fallbackIcon !== false}
 		<Icon type={fallbackIcon} class="m-auto size-2/3" />
 	{/if}

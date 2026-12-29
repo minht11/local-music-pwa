@@ -1,57 +1,63 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getDatabase } from '#lib/db/database.ts'
-import type { FileEntity } from '#lib/helpers/file-system.ts'
+import { clearDatabaseStores } from '#lib/db/test-helpers.ts'
 import {
-	type DiscoveryDownload,
 	getDiscoveryTrackStates,
-	saveDiscoveryTrack,
+	type SongAudio,
+	saveDiscoverySong,
 } from '#lib/discovery/save-track.ts'
-import { clearDatabaseStores } from '#lib/helpers/test-helpers.ts'
-import { toggleFavoriteTrack } from '#lib/library/playlists-actions.ts'
+import type { DiscoverySong } from '#lib/discovery/song.ts'
 import {
 	dbGetAlbumTracksIdsByName,
 	dbGetArtistTracksIdsByName,
 	getLibraryItemIds,
 } from '#lib/library/get/ids.ts'
+import { toggleFavoriteTrack } from '#lib/library/playlists-actions.ts'
+import type { FileEntity } from '#lib/platform/file-system.ts'
 
-const createDownload = (overrides: Partial<DiscoveryDownload> = {}): DiscoveryDownload => ({
-	id: 'youtube-video-123',
-	source: 'youtube',
-	name: 'Original title',
+const createSong = (overrides: Partial<DiscoverySong> = {}): DiscoverySong => ({
+	trackId: 'youtube-video-123',
+	videoId: 'youtube-video-123',
+	title: 'Original title',
 	artist: 'Original artist',
 	album: 'Original album',
-	duration: 180,
-	audioData: 'dGVzdA==',
-	mimeType: 'audio/mp4',
-	extension: 'm4a',
+	artwork: '',
+	duration: 180_000,
+	isExplicit: false,
 	...overrides,
 })
 
-describe('saveDiscoveryTrack', () => {
+const createAudio = (): SongAudio => ({
+	audio: new Blob(['test'], { type: 'audio/mp4' }),
+	extension: 'm4a',
+})
+
+describe('saveDiscoverySong', () => {
 	beforeEach(async () => {
 		await clearDatabaseStores()
 	})
 
 	it('refreshes metadata and album membership for an already-saved Discovery track', async () => {
-		const trackId = await saveDiscoveryTrack(createDownload())
+		const trackId = await saveDiscoverySong(createSong(), createAudio())
 		const db = await getDatabase()
 		const originalTrack = await db.get('tracks', trackId)
-		if (!originalTrack) throw new Error('Expected the downloaded Discovery track to exist.')
+		if (!originalTrack) {
+			throw new Error('Expected the downloaded Discovery track to exist.')
+		}
 		// fake-indexeddb does not preserve File.size, so restore the audio-size shape
 		// used by the application before exercising a metadata-only update.
 		await db.put('tracks', {
 			...originalTrack,
 			file: { name: originalTrack.fileName, size: 4 } as FileEntity,
 		})
-		const sameTrackId = await saveDiscoveryTrack(
-			createDownload({
-				name: 'Updated title',
+		const sameTrackId = await saveDiscoverySong(
+			createSong({
+				title: 'Updated title',
 				artist: 'Updated artist',
 				album: 'Updated album',
 				year: '2026',
-				duration: 205,
-				audioData: '',
+				duration: 205_000,
 			}),
 		)
 
@@ -64,12 +70,13 @@ describe('saveDiscoveryTrack', () => {
 		expect(track?.album).toBe('Updated album')
 		expect(track?.artists).toEqual(['Updated artist'])
 		expect(track?.year).toBe('2026')
+		expect(track?.duration).toBe(205)
 		expect(album).toBeDefined()
 		expect(album?.name).toBe('Updated album')
 	})
 
- 	it('does not create Library artist or album entities for metadata-only Discovery tracks', async () => {
-		await saveDiscoveryTrack(createDownload({ audioData: '' }))
+	it('does not create Library artist or album entities for metadata-only Discovery tracks', async () => {
+		await saveDiscoverySong(createSong())
 		const db = await getDatabase()
 
 		expect(await db.getFromIndex('albums', 'name', 'Original album')).toBeUndefined()
@@ -77,10 +84,12 @@ describe('saveDiscoveryTrack', () => {
 	})
 
 	it('hides legacy metadata-only Discovery rows from Library lists and entity pages', async () => {
-		const trackId = await saveDiscoveryTrack(createDownload({ audioData: '' }))
+		const trackId = await saveDiscoverySong(createSong())
 		const db = await getDatabase()
 		const track = await db.get('tracks', trackId)
-		if (!track) throw new Error('Expected the metadata-only Discovery track to exist.')
+		if (!track) {
+			throw new Error('Expected the metadata-only Discovery track to exist.')
+		}
 		await db.put('tracks', {
 			...track,
 			file: { name: track.fileName, size: 0 } as FileEntity,
@@ -105,10 +114,12 @@ describe('saveDiscoveryTrack', () => {
 	})
 
 	it('keeps queued metadata-only Discovery tracks undownloaded', async () => {
-		const trackId = await saveDiscoveryTrack(createDownload({ audioData: '' }))
+		const trackId = await saveDiscoverySong(createSong())
 		const db = await getDatabase()
 		const track = await db.get('tracks', trackId)
-		if (!track) throw new Error('Expected the queued Discovery metadata record to exist.')
+		if (!track) {
+			throw new Error('Expected the queued Discovery metadata record to exist.')
+		}
 		// fake-indexeddb does not preserve File.size in this test environment.
 		await db.put('tracks', {
 			...track,
@@ -120,10 +131,12 @@ describe('saveDiscoveryTrack', () => {
 	})
 
 	it('reports downloaded and favorite state via getDiscoveryTrackStates', async () => {
-		const trackId = await saveDiscoveryTrack(createDownload())
+		const trackId = await saveDiscoverySong(createSong(), createAudio())
 		const db = await getDatabase()
 		const track = await db.get('tracks', trackId)
-		if (!track) throw new Error('Expected the downloaded Discovery track to exist.')
+		if (!track) {
+			throw new Error('Expected the downloaded Discovery track to exist.')
+		}
 		// Model the persisted file size independently of fake-indexeddb's File clone.
 		await db.put('tracks', {
 			...track,

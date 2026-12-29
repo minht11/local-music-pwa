@@ -7,6 +7,10 @@ import { mintEntryId, type QueueItem, type UpcomingList } from './queue-entry.ts
 export class ManualQueue implements UpcomingList {
 	#entries: readonly QueueItem[] = $state.raw([])
 
+	get trackIds(): number[] {
+		return this.#entries.map((entry) => entry.trackId)
+	}
+
 	get upcomingCount(): number {
 		return this.#entries.length
 	}

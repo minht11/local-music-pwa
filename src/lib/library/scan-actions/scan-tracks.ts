@@ -21,6 +21,10 @@ export const scanTracks = async (options: TracksScanOptions): Promise<void> => {
 			controls: false,
 			duration: false,
 		})
+	}).catch((error: unknown) => {
+		// The progress message has no controls and would stay forever.
+		snackbar.dismiss(snackbarId)
+		throw error
 	})
 
 	if (result.newlyImported === 0) {

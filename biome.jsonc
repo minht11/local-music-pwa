@@ -204,6 +204,17 @@
 	},
 	"overrides": [
 		{
+			// Scripts report to the terminal.
+			"includes": ["scripts/**"],
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noConsole": "off"
+					}
+				}
+			}
+		},
+		{
 			"includes": ["src/**"],
 			"linter": {
 				"rules": {

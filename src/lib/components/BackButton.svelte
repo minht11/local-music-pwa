@@ -22,7 +22,7 @@
 		if (canGoBack()) {
 			window.history.back()
 		} else {
-			void goto(resolve('/library/tracks'))
+			void goto(resolve('/(app)/library/[[slug=libraryEntities]]', { slug: 'tracks' }))
 		}
 	}
 </script>

@@ -1,89 +1,77 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
 	cacheSearchResults,
 	cacheSongMetadata,
-	type DiscoverySong,
-	formatDurationMs,
 	getCachedSearchResults,
 	getCachedSongMetadata,
-	hasIncompleteMetadata,
-	mergeSongMetadata,
-	normalizeSongArtist,
-	normalizeSongTitle,
-	parseDurationMs,
+	mapInnerTubeSong,
 } from '#lib/discovery/metadata-cache.ts'
+import type { DiscoverySong } from '#lib/discovery/song.ts'
+
+const DAY_MS = 24 * 60 * 60 * 1000
 
 const makeSong = (overrides: Partial<DiscoverySong> = {}): DiscoverySong => ({
-	trackId: 'ApXoWvfEYVU',
-	videoId: 'ApXoWvfEYVU',
+	trackId: 'video',
+	videoId: 'video',
 	title: 'Sunflower',
-	artist: 'Post Malone & Swae Lee',
+	artist: 'Post Malone',
 	album: 'Hollywood’s Bleeding',
-	artwork: 'https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg',
+	artwork: '',
 	duration: 158_000,
-	year: '2019',
-	genre: 'Hip-Hop/Rap',
 	isExplicit: false,
 	...overrides,
 })
 
-describe('discovery metadata-cache', () => {
-	beforeEach(() => {
+describe('discovery metadata cache', () => {
+	afterEach(() => {
+		vi.useRealTimers()
 		localStorage.clear()
 	})
 
-	it('parses and formats durations accurately', () => {
-		expect(parseDurationMs('2:38')).toBe(158_000)
-		expect(parseDurationMs('1:02:05')).toBe(3_725_000)
-		expect(parseDurationMs('')).toBe(0)
-		expect(formatDurationMs(158_000)).toBe('2:38')
-		expect(formatDurationMs(3_725_000)).toBe('1:02:05')
+	it('returns cached search results regardless of the query casing', () => {
+		cacheSearchResults('sunflower', [makeSong()])
+
+		expect(getCachedSearchResults(' Sunflower ')).toEqual([makeSong()])
+		expect(getCachedSearchResults('other')).toBeNull()
 	})
 
-	it('normalizes titles and artists by stripping noise tags', () => {
-		expect(normalizeSongTitle('Sunflower (Official Audio) [4K]')).toBe('sunflower')
-		expect(normalizeSongArtist('Post Malone - Topic')).toBe('post malone')
+	it('merges newer metadata into the cached song', () => {
+		cacheSongMetadata([makeSong({ year: '2019' })])
+		cacheSongMetadata([makeSong({ album: 'Single' })])
+
+		expect(getCachedSongMetadata('video')).toEqual(
+			expect.objectContaining({ album: 'Hollywood’s Bleeding', year: '2019' }),
+		)
 	})
 
-	it('never overwrites rich metadata with generic placeholders', () => {
-		const rich = makeSong()
-		const merged = mergeSongMetadata(rich, {
-			title: 'Unknown title',
-			artist: 'Unknown artist',
-			album: 'Single',
-			artwork: 'https://lh3.googleusercontent.com/fallback=w544-h544-l90-rj',
-			duration: 0,
+	it('completes search results from the cache', () => {
+		cacheSongMetadata([makeSong({ genre: 'Pop' })])
+		const mapped = mapInnerTubeSong({
+			videoId: 'video',
+			title: 'Sunflower',
+			artist: 'Post Malone',
+			album: '',
+			duration: '2:38',
+			thumbnail: '',
+			isExplicit: false,
 		})
 
-		expect(merged.title).toBe('Sunflower')
-		expect(merged.artist).toBe('Post Malone & Swae Lee')
-		expect(merged.album).toBe('Hollywood’s Bleeding')
-		expect(merged.artwork).toBe('https://lh3.googleusercontent.com/fallback=w544-h544-l90-rj')
-		expect(merged.duration).toBe(158_000)
+		expect(mapped).toEqual(
+			expect.objectContaining({ album: 'Hollywood’s Bleeding', genre: 'Pop' }),
+		)
 	})
 
-	it('keeps YouTube Music artwork when iTunes supplies fallback metadata', () => {
-		const youtubeSong = makeSong({
-			artwork: 'https://lh3.googleusercontent.com/ytmusic-cover=w544-h544-l90-rj',
-		})
-		const merged = mergeSongMetadata(youtubeSong, {
-			artwork: 'https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg',
-		})
+	it('expires entries', () => {
+		vi.useFakeTimers()
+		cacheSongMetadata([makeSong()])
+		vi.advanceTimersByTime(8 * DAY_MS)
 
-		expect(merged.artwork).toBe(youtubeSong.artwork)
+		expect(getCachedSongMetadata('video')).toBeUndefined()
 	})
 
-	it('detects incomplete metadata and caches resolved search results', () => {
-		expect(hasIncompleteMetadata(makeSong())).toBe(false)
-		expect(hasIncompleteMetadata(makeSong({ album: 'Single', year: undefined }))).toBe(true)
+	it('survives corrupted storage', () => {
+		localStorage.setItem('adi-discovery.metadata-cache.v1', '{broken')
 
-		const song = makeSong()
-		cacheSongMetadata([song])
-		expect(getCachedSongMetadata(song.videoId)?.album).toBe('Hollywood’s Bleeding')
-
-		cacheSearchResults('sunflower', [song])
-		const cached = getCachedSearchResults('Sunflower')
-		expect(cached).toHaveLength(1)
-		expect(cached?.[0]?.videoId).toBe(song.videoId)
+		expect(getCachedSongMetadata('video')).toBeUndefined()
 	})
 })

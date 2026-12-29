@@ -4,4 +4,4 @@
 	const player = usePlayer()
 </script>
 
-<Slider bind:value={player.volume} />
+<Slider label={m.playerVolume()} bind:value={player.volume} />

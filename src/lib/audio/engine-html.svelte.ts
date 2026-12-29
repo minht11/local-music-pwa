@@ -12,14 +12,12 @@ interface HTMLAudioEngineOptions {
 	audio: HTMLAudioElement
 	signal: AbortSignal
 	preservePitch: boolean
-	directSource: boolean
 	playbackRate: number
 }
 
 export class HTMLAudioEngine implements AudioEngineImpl {
 	readonly #audio: HTMLAudioElement
 	readonly #graph: AudioGraph
-	readonly #directSource: boolean
 
 	readonly #signal: AbortSignal
 
@@ -44,14 +42,13 @@ export class HTMLAudioEngine implements AudioEngineImpl {
 
 	constructor(options: HTMLAudioEngineOptions) {
 		this.#graph = options.audioGraph
-		this.#directSource = options.directSource
 		this.#signal = options.signal
 		this.#audio = options.audio
 		this.#playbackRate = options.playbackRate
 		this.#preservePitch = options.preservePitch
 		this.duration = options.audio.duration
 		this.#setupElement()
-		if (!this.#directSource) this.#setupGraphConnection()
+		this.#setupGraphConnection()
 
 		this.#signal.addEventListener('abort', () => this.#dispose())
 	}
@@ -99,7 +96,7 @@ export class HTMLAudioEngine implements AudioEngineImpl {
 	}
 
 	async play(): Promise<void> {
-		if (!this.#directSource) await this.#graph.resume()
+		await this.#graph.resume()
 		return this.#audio.play()
 	}
 
@@ -170,13 +167,7 @@ export const createHTMLAudioEngine = async (options: AudioEngineOptions) => {
 	const { signal } = options
 	const audio = new Audio()
 
-	if (options.src) {
-		audio.src = options.src
-	} else if (options.blob) {
-		audio.src = URL.createObjectURL(options.blob)
-	} else {
-		throw new Error('Audio source is missing')
-	}
+	audio.src = URL.createObjectURL(options.blob)
 	audio.playbackRate = options.playbackRate
 	audio.preservesPitch = options.preservePitch
 
@@ -193,6 +184,5 @@ export const createHTMLAudioEngine = async (options: AudioEngineOptions) => {
 		audio,
 		playbackRate: options.playbackRate,
 		preservePitch: options.preservePitch,
-		directSource: Boolean(options.src),
 	})
 }

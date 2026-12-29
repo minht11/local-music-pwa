@@ -1,12 +1,12 @@
+import { defineViewTransitionMatcher } from '#lib/components/view-transitions.svelte.ts'
 import { getDatabase } from '#lib/db/database.ts'
 import { createPageQuery, type PageQueryResult } from '#lib/db/query/page-query.svelte.ts'
-import { isSafari } from '#lib/helpers/utils/ua.ts'
-import { defineViewTransitionMatcher } from '#lib/view-transitions.svelte.ts'
+import { isSafari } from '#lib/platform/ua.ts'
 import type { LayoutLoad } from './$types.ts'
 import { getLayoutProps } from './layout-props.ts'
 
 interface LoadResult {
-	historyTrackIds: PageQueryResult<import('#lib/library/types.ts').PlayHistoryEntry[]>
+	historyTrackIds: PageQueryResult<import('#lib/db/entities.ts').PlayHistoryEntry[]>
 	noPlayerOverlay: boolean
 	htmlOverflow: 'auto'
 }
