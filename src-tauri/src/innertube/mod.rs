@@ -18,7 +18,12 @@ pub struct PlayerInfo {
     pub duration_seconds: u64,
     pub audio_url: Option<String>,
     pub mime_type: Option<String>,
+    /// User agent to download `audio_url` with if the Android client issued it.
+    pub user_agent: Option<&'static str>,
 }
+
+/// Must name the same version as the Android client context in `player`.
+const ANDROID_USER_AGENT: &str = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip";
 
 pub async fn search(query: &str) -> Result<Vec<MusicItem>, String> {
     let query = query.trim();
@@ -78,6 +83,7 @@ pub async fn player(video_id: &str) -> Result<PlayerInfo, String> {
             }))
     };
 
+    let mut user_agent = None;
     let response = if has_direct_audio(&web_response) {
         web_response
     } else {
@@ -95,7 +101,10 @@ pub async fn player(video_id: &str) -> Result<PlayerInfo, String> {
             "videoId": video_id,
             "contentCheckOk": true,
             "racyCheckOk": true
-        })).await.unwrap_or(web_response)
+        })).await.map(|response| {
+            user_agent = Some(ANDROID_USER_AGENT);
+            response
+        }).unwrap_or(web_response)
     };
 
     let status = response.pointer("/playabilityStatus/status").and_then(Value::as_str).unwrap_or("UNKNOWN");
@@ -111,7 +120,7 @@ pub async fn player(video_id: &str) -> Result<PlayerInfo, String> {
     let audio_url = format.and_then(|f| f.get("url").and_then(Value::as_str).map(str::to_string));
     let mime_type = format.and_then(|f| f.get("mimeType").and_then(Value::as_str).map(str::to_string));
     let duration_seconds = response.pointer("/videoDetails/lengthSeconds").and_then(Value::as_str).and_then(|s| s.parse().ok()).unwrap_or(0);
-    Ok(PlayerInfo { duration_seconds, audio_url, mime_type })
+    Ok(PlayerInfo { duration_seconds, audio_url, mime_type, user_agent })
 }
 
 pub async fn lyrics(video_id: &str) -> Result<Value, String> {

@@ -112,17 +112,19 @@ fn parse_total_size(content_range: &str) -> Option<usize> {
 }
 
 /// YouTube slows down whoever requests a whole file at once, so it is read in parts.
-async fn fetch_in_ranges(url: &str) -> Result<Vec<u8>, String> {
+async fn fetch_in_ranges(url: &str, user_agent: Option<&str>) -> Result<Vec<u8>, String> {
     let mut audio = Vec::new();
     loop {
         let range = format!("bytes={}-{}", audio.len(), audio.len() + RANGE_BYTES - 1);
-        let mut response = http::client()
-            .get(url)
-            // Googlevideo signed streams can reject requests that do not look
-            // like the YouTube Music player which issued the stream URL.
-            .header(RANGE, range)
-            .header(reqwest::header::REFERER, "https://music.youtube.com/")
-            .header(reqwest::header::ORIGIN, "https://music.youtube.com")
+        let request = http::client().get(url).header(RANGE, range);
+        // The request has to look like it comes from the client which was given the URL.
+        let request = match user_agent {
+            Some(user_agent) => request.header(reqwest::header::USER_AGENT, user_agent),
+            None => request
+                .header(reqwest::header::REFERER, "https://music.youtube.com/")
+                .header(reqwest::header::ORIGIN, "https://music.youtube.com"),
+        };
+        let mut response = request
             .timeout(DOWNLOAD_TIMEOUT)
             .send()
             .await
@@ -162,7 +164,7 @@ pub async fn download_track_bytes(video_id: String) -> Result<Response, String> 
     let stream_url = player.audio_url.ok_or_else(|| {
         "YouTube Music did not provide a directly accessible audio stream for this track.".to_string()
     })?;
-    let audio = tokio::time::timeout(DOWNLOAD_TIMEOUT, fetch_in_ranges(&stream_url))
+    let audio = tokio::time::timeout(DOWNLOAD_TIMEOUT, fetch_in_ranges(&stream_url, player.user_agent))
         .await
         .map_err(|_| "The audio download timed out.".to_string())??;
     if audio.is_empty() {
