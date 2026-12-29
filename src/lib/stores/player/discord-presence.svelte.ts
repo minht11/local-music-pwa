@@ -95,12 +95,15 @@ export class DiscordPresenceController {
 
 	async #lookUpCover(track: Track, videoId: string): Promise<void> {
 		try {
-			const { appleArtwork } = await resolveSongMetadata(songFromTrack(track, videoId))
-			if (!appleArtwork) {
+			const { appleArtwork, song } = await resolveSongMetadata(songFromTrack(track, videoId))
+			// Prefer the verified Apple cover, but still publish usable HTTPS metadata
+			// artwork when Apple has no match instead of leaving RPC image-less.
+			const cover = appleArtwork ?? song.artwork
+			if (!cover?.startsWith('https://')) {
 				return
 			}
 
-			this.#rememberCover(track.id, appleArtwork)
+			this.#rememberCover(track.id, cover)
 			if (this.#player.activeTrack?.id === track.id) {
 				this.publish()
 			}
