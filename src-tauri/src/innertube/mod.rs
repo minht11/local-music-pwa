@@ -293,7 +293,7 @@ mod tests {
 
         assert_eq!(
             find_artist_artwork(&response, "Artist Name").as_deref(),
-            Some("https://yt3.ggpht.com/artist=s512")
+            Some("https://yt3.ggpht.com/artist=w544-h544-l90-rj")
         );
         assert_eq!(find_artist_artwork(&response, "Another Artist"), None);
     }
