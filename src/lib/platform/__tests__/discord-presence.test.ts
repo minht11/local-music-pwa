@@ -66,6 +66,25 @@ describe('discord presence', () => {
 		expect(invokeDesktop).toHaveBeenLastCalledWith('discord_presence_clear')
 	})
 
+	it('retries artwork updates during playback after an RPC failure', async () => {
+		vi.spyOn(console, 'debug').mockImplementation(() => {})
+		vi.mocked(invokeDesktop).mockRejectedValueOnce(new Error('temporary RPC failure'))
+		const withArtwork = {
+			...state,
+			artworkUrl: 'https://example.com/cover.jpg',
+		}
+
+		updateDiscordPresence(withArtwork)
+		await vi.advanceTimersByTimeAsync(0)
+		updateDiscordPresence({ ...withArtwork, positionSeconds: 1 })
+		await vi.advanceTimersByTimeAsync(0)
+
+		expect(invokeDesktop).toHaveBeenCalledTimes(2)
+		expect(invokeDesktop).toHaveBeenLastCalledWith('discord_presence_update', {
+			payload: { ...withArtwork, positionSeconds: 1 },
+		})
+	})
+
 	it('announces setting changes', () => {
 		const listener = vi.fn()
 		const stop = onDiscordPresenceSettingChange(listener)

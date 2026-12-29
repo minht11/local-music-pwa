@@ -1,10 +1,16 @@
 import { onDatabaseChange } from '#lib/db/events.ts'
-import { searchInnerTube } from '#lib/discovery/innertube.ts'
+import {
+	type InnerTubeEntitySearchKind,
+	type InnerTubeSearchEntity,
+	searchInnerTube,
+	searchInnerTubeEntities,
+} from '#lib/discovery/innertube.ts'
 import {
 	cacheSearchResults,
 	getCachedSearchResults,
 	mapInnerTubeSong,
 } from '#lib/discovery/metadata-cache.ts'
+import { importYouTubeMusicPlaylist } from '#lib/discovery/playlist-import.ts'
 import { isAppleArtworkUrl, resolveSongMetadata } from '#lib/discovery/resolve-metadata.ts'
 import {
 	type DiscoveryTrackLibraryState,
@@ -30,6 +36,7 @@ import {
 } from './categories.ts'
 
 export type DiscoveryTab = 'discover' | 'saved'
+export type DiscoverySearchKind = 'songs' | InnerTubeEntitySearchKind
 
 const SESSION_KEY = 'adi-discovery.session.v1'
 const MAX_RESULTS = 20
@@ -40,6 +47,7 @@ interface DiscoverySession {
 	query?: string
 	activeCategory?: string
 	activeTab?: DiscoveryTab
+	searchKind?: DiscoverySearchKind
 	scrollY?: number
 }
 
@@ -79,6 +87,7 @@ export class DiscoveryStore {
 	readonly #player: PlayerStore
 
 	activeTab: DiscoveryTab = $state('discover')
+	searchKind: DiscoverySearchKind = $state('songs')
 	/** Null while showing the results of a search. */
 	category: DiscoveryCategoryId | null = $state(DEFAULT_CATEGORY)
 	query = $state('')
@@ -86,11 +95,14 @@ export class DiscoveryStore {
 	isOnline = $state(navigator.onLine)
 
 	#results: DiscoverySong[] = $state.raw([])
+	#entities: InnerTubeSearchEntity[] = $state.raw([])
 	#saved: DiscoverySong[] = $state.raw([])
 	#libraryStates: ReadonlyMap<string, DiscoveryTrackLibraryState> = $state.raw(new Map())
 	#busyIds: ReadonlySet<string> = $state.raw(new Set())
+	#busyPlaylistIds: ReadonlySet<string> = $state.raw(new Set())
 	#enrichingIds: ReadonlySet<string> = $state.raw(new Set())
 	#isSearching = $state(false)
+	#isSearchingEntities = $state(false)
 	#isLoadingSaved = $state(false)
 
 	/** Changes with every search, results of an older one are discarded. */
@@ -98,9 +110,14 @@ export class DiscoveryStore {
 	#playbackId = 0
 
 	readonly songs = $derived(this.activeTab === 'saved' ? this.#saved : this.#results)
+	readonly entities = $derived(this.#entities)
 	readonly savedCount = $derived(this.#saved.length)
 	readonly isLoading = $derived(
-		this.activeTab === 'saved' ? this.#isLoadingSaved : this.#isSearching,
+		this.activeTab === 'saved'
+			? this.#isLoadingSaved
+			: this.searchKind === 'songs'
+				? this.#isSearching
+				: this.#isSearchingEntities,
 	)
 
 	get #activeVideoId(): string | undefined {
@@ -124,6 +141,12 @@ export class DiscoveryStore {
 		const session = readSession()
 		this.query = session.query ?? ''
 		this.activeTab = session.activeTab === 'saved' ? 'saved' : 'discover'
+		this.searchKind =
+			session.searchKind === 'artists' ||
+			session.searchKind === 'albums' ||
+			session.searchKind === 'playlists'
+				? session.searchKind
+				: 'songs'
 		if (this.query) {
 			this.category = null
 		} else if (isDiscoveryCategoryId(session.activeCategory)) {
@@ -146,7 +169,7 @@ export class DiscoveryStore {
 		void this.#loadSaved()
 		if (this.isOnline) {
 			if (this.activeTab === 'discover') {
-				void this.#load()
+				void this.#loadSearch()
 			}
 			const top = Math.max(0, session.scrollY ?? 0)
 			requestAnimationFrame(() => window.scrollTo({ top, behavior: 'instant' }))
@@ -173,14 +196,55 @@ export class DiscoveryStore {
 		this.activeTab = 'discover'
 		this.category = null
 		this.query = query
-		void this.#load()
+		void this.#loadSearch()
+	}
+
+	selectSearchKind = (kind: DiscoverySearchKind): void => {
+		this.searchKind = kind
+		if (this.query) {
+			void this.#loadSearch()
+		}
 	}
 
 	selectCategory = (category: DiscoveryCategoryId): void => {
 		this.activeTab = 'discover'
 		this.category = category
 		this.query = ''
+		this.searchKind = 'songs'
 		void this.#load()
+	}
+
+	searchRelated = (term: string): void => {
+		this.searchKind = 'songs'
+		this.search(term)
+	}
+
+	isImportingPlaylist = (entity: InnerTubeSearchEntity): boolean =>
+		this.#busyPlaylistIds.has(entity.id)
+
+	importPlaylist = async (entity: InnerTubeSearchEntity): Promise<void> => {
+		if (this.#busyPlaylistIds.has(entity.id)) {
+			return
+		}
+
+		this.error = ''
+		this.#busyPlaylistIds = new Set([...this.#busyPlaylistIds, entity.id])
+		try {
+			const imported = await importYouTubeMusicPlaylist(entity.id)
+			snackbar({
+				id: `discovery-import-${entity.id}`,
+				message: m.discoveryPlaylistImportComplete({
+					name: imported.name,
+					count: imported.importedCount,
+				}),
+			})
+		} catch (error) {
+			this.error = errorMessage(error, m.discoveryErrorImportPlaylist())
+		} finally {
+			this.#busyPlaylistIds = new Set(
+				[...this.#busyPlaylistIds].filter((id) => id !== entity.id),
+			)
+		}
 	}
 
 	showSaved = (): void => {
@@ -190,7 +254,11 @@ export class DiscoveryStore {
 	}
 
 	refresh = (): void => {
-		void this.#load({ force: true })
+		if (this.query && this.searchKind !== 'songs') {
+			void this.#loadEntities()
+		} else {
+			void this.#load({ force: true })
+		}
 	}
 
 	play = async (song: DiscoverySong): Promise<void> => {
@@ -382,6 +450,8 @@ export class DiscoveryStore {
 		this.#searchId += 1
 		const searchId = this.#searchId
 		this.error = ''
+		this.#entities = []
+		this.#isSearchingEntities = false
 		if (!this.isOnline) {
 			this.#isSearching = false
 
@@ -424,6 +494,50 @@ export class DiscoveryStore {
 		}
 	}
 
+	#loadSearch(): Promise<void> {
+		return this.searchKind === 'songs' ? this.#load() : this.#loadEntities()
+	}
+
+	async #loadEntities(): Promise<void> {
+		const query = this.query
+		const kind = this.searchKind
+		if (!query || kind === 'songs') {
+			this.#entities = []
+			return
+		}
+
+		this.#searchId += 1
+		const searchId = this.#searchId
+		this.error = ''
+		this.#entities = []
+		this.#isSearching = false
+		if (!this.isOnline) {
+			this.#isSearchingEntities = false
+			return
+		}
+
+		this.#isSearchingEntities = true
+		try {
+			const entities = await searchInnerTubeEntities(query, kind)
+			if (searchId !== this.#searchId) {
+				return
+			}
+
+			this.#entities = entities.slice(0, MAX_RESULTS)
+			if (this.#entities.length === 0) {
+				this.error = m.discoveryEmptySearch()
+			}
+		} catch (error) {
+			if (searchId === this.#searchId) {
+				this.error = errorMessage(error, m.discoveryErrorSearch())
+			}
+		} finally {
+			if (searchId === this.#searchId) {
+				this.#isSearchingEntities = false
+			}
+		}
+	}
+
 	async #loadSaved(): Promise<void> {
 		// Only the first load shows a placeholder, later ones update the visible list.
 		this.#isLoadingSaved = this.#saved.length === 0
@@ -450,8 +564,11 @@ export class DiscoveryStore {
 
 	#handleOnline = (): void => {
 		this.isOnline = true
-		if (this.activeTab === 'discover' && this.#results.length === 0) {
-			void this.#load()
+		if (
+			this.activeTab === 'discover' &&
+			(this.searchKind === 'songs' ? this.#results.length === 0 : this.#entities.length === 0)
+		) {
+			void this.#loadSearch()
 		}
 	}
 
@@ -459,6 +576,7 @@ export class DiscoveryStore {
 		this.isOnline = false
 		this.#searchId += 1
 		this.#isSearching = false
+		this.#isSearchingEntities = false
 	}
 
 	#saveSession(): void {
@@ -466,6 +584,7 @@ export class DiscoveryStore {
 			query: this.query,
 			activeCategory: this.category ?? undefined,
 			activeTab: this.activeTab,
+			searchKind: this.searchKind,
 			scrollY: window.scrollY,
 		}
 		try {

@@ -17,6 +17,7 @@
 	import type { TrackRowLocator } from '#lib/components/tracks/use-track-menu-items.ts'
 	import { type Playlist, UNKNOWN_ITEM } from '#lib/db/entities.ts'
 	import { initPageQueries } from '#lib/db/query/page-query.svelte.ts'
+	import { getInnerTubeArtistArtwork } from '#lib/discovery/innertube.ts'
 	import {
 		downloadYouTubeMusicPlaylistOffline,
 		isYouTubeMusicPlaylist,
@@ -32,6 +33,7 @@
 		FAVORITE_PLAYLIST_ID,
 		removeTrackEntryFromPlaylist,
 	} from '#lib/library/playlists-actions.ts'
+	import { isDesktopApp } from '#lib/platform/desktop.ts'
 	import type { QueueOrigin } from '#lib/stores/player/queue.svelte.ts'
 
 	const { data } = $props()
@@ -42,12 +44,41 @@
 
 	/** Null unless a download is running. */
 	let downloadProgress = $state.raw<{ completed: number; total: number } | null>(null)
+	let artistArtwork = $state<string>()
 
 	initPageQueries(() => data)
 
 	const item = $derived(data.itemQuery.value)
 	const tracks = $derived(data.tracksQuery.value)
 	const slug = $derived(data.slug)
+
+	$effect(() => {
+		const artistName = slug === 'artists' ? item.name : undefined
+		if (!(artistName && isDesktopApp())) {
+			artistArtwork = undefined
+			return
+		}
+
+		let cancelled = false
+		artistArtwork = undefined
+		untrack(() => {
+			void getInnerTubeArtistArtwork(artistName)
+				.then((url) => {
+					if (!cancelled) {
+						artistArtwork = url
+					}
+				})
+				.catch((error: unknown) => {
+					if (!cancelled) {
+						console.warn('Could not load YouTube artist artwork', error)
+					}
+				})
+		})
+
+		return () => {
+			cancelled = true
+		}
+	})
 
 	const isFavoritesView = $derived(slug === 'playlists' && item.id === FAVORITE_PLAYLIST_ID)
 	const isYouTubePlaylist = $derived(
@@ -216,7 +247,16 @@
 			<div
 				class="mx-auto grid aspect-square w-40 shrink-0 place-items-center rounded-full bg-surfaceContainerHigh @2xl:mx-0 @2xl:size-48"
 			>
-				<Icon type="person" class="size-20 text-onSurfaceVariant" />
+				{#if artistArtwork}
+					<img
+						src={artistArtwork}
+						alt={item.name}
+						class="size-full rounded-full object-cover"
+						onerror={() => (artistArtwork = undefined)}
+					>
+				{:else}
+					<Icon type="person" class="size-20 text-onSurfaceVariant" />
+				{/if}
 			</div>
 		{:else}
 			<Artwork

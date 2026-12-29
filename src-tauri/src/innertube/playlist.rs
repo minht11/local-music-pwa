@@ -31,17 +31,15 @@ fn playlist_header(response: &Value) -> Option<&Value> {
 
 fn playlist_shelves(response: &Value) -> Vec<&Value> {
     let mut shelves = Vec::new();
-    walk(response, "musicPlaylistShelfRenderer", &mut shelves);
+    for key in ["musicPlaylistShelfRenderer", "musicPlaylistShelfContinuation"] {
+        walk(response, key, &mut shelves);
+    }
     shelves
 }
 
 fn playlist_continuation(response: &Value) -> Option<String> {
-    let shelves = playlist_shelves(response);
-    let sources: Vec<&Value> = if shelves.is_empty() {
-        vec![response]
-    } else {
-        shelves
-    };
+    let mut sources = playlist_shelves(response);
+    sources.push(response);
 
     for source in sources {
         let mut commands = Vec::new();
@@ -179,6 +177,47 @@ mod tests {
                 "nextContinuationData": {"continuation": "next-page-token"}
             }]
         });
+        assert_eq!(playlist_continuation(&response).as_deref(), Some("next-page-token"));
+    }
+
+    #[test]
+    fn reads_continuation_shelf_tracks() {
+        let response = json!({
+            "continuationContents": {
+                "musicPlaylistShelfContinuation": {
+                    "contents": [{
+                        "musicResponsiveListItemRenderer": {
+                            "flexColumns": [{
+                                "musicResponsiveListItemFlexColumnRenderer": {
+                                    "text": {"runs": [{"text": "Track Two"}]}
+                                }
+                            }],
+                            "playlistItemData": {"videoId": "video-456"}
+                        }
+                    }]
+                }
+            }
+        });
+
+        let tracks = parse_playlist_tracks(&response);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].video_id, "video-456");
+        assert_eq!(tracks[0].title, "Track Two");
+    }
+
+    #[test]
+    fn reads_continuation_token_next_to_playlist_shelf() {
+        let response = json!({
+            "contents": [{
+                "musicPlaylistShelfRenderer": {
+                    "contents": []
+                }
+            }],
+            "continuations": [{
+                "nextContinuationData": {"continuation": "next-page-token"}
+            }]
+        });
+
         assert_eq!(playlist_continuation(&response).as_deref(), Some("next-page-token"));
     }
 }

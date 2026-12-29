@@ -33,7 +33,7 @@
 			event.source === window.parent && PLAYER_PAGE_ORIGIN.test(event.origin)
 
 		window.addEventListener('message', (event) => {
-			const data = event.data?.adiMetadata
+			const data = event.data?.type === 'metadata' ? event.data.metadata : undefined
 			if (!(data && fromPlayerPage(event))) {
 				return
 			}

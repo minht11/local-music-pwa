@@ -26,6 +26,15 @@ pub struct MusicItem {
     pub is_explicit: bool,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchEntity {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub thumbnail: String,
+}
+
 pub fn walk<'a>(value: &'a Value, key: &str, output: &mut Vec<&'a Value>) {
     match value {
         Value::Object(map) => {
@@ -276,6 +285,106 @@ pub fn parse_search_items(response: &Value) -> Vec<MusicItem> {
     items
 }
 
+pub fn parse_search_entities(response: &Value, kind: &str) -> Vec<SearchEntity> {
+    let mut renderers = Vec::new();
+    walk(response, "musicTwoRowItemRenderer", &mut renderers);
+    walk(response, "musicResponsiveListItemRenderer", &mut renderers);
+
+    let mut seen = std::collections::HashSet::new();
+    renderers
+        .into_iter()
+        .filter_map(|renderer| {
+            let title = renderer
+                .get("title")
+                .map(runs_text)
+                .filter(|title| !title.trim().is_empty())
+                .or_else(|| {
+                    renderer
+                        .pointer("/flexColumns/0/musicResponsiveListItemFlexColumnRenderer/text")
+                        .map(runs_text)
+                })
+                .unwrap_or_default();
+            if title.trim().is_empty() {
+                return None;
+            }
+
+            let mut browse_endpoints = Vec::new();
+            walk(renderer, "browseEndpoint", &mut browse_endpoints);
+            let browse_id = renderer
+                .pointer("/navigationEndpoint/browseEndpoint/browseId")
+                .and_then(Value::as_str)
+                .or_else(|| {
+                    browse_endpoints
+                        .iter()
+                        .find_map(|endpoint| endpoint.get("browseId").and_then(Value::as_str))
+                });
+            let mut watch_endpoints = Vec::new();
+            walk(renderer, "watchEndpoint", &mut watch_endpoints);
+            let playlist_id = renderer
+                .pointer("/navigationEndpoint/watchEndpoint/playlistId")
+                .and_then(Value::as_str)
+                .or_else(|| {
+                    let endpoint_id = watch_endpoints.iter().find_map(|endpoint| {
+                        endpoint.get("playlistId").and_then(Value::as_str)
+                    });
+                    endpoint_id.or_else(|| {
+                        let id = browse_id?;
+                        (id.starts_with("VL") || id.starts_with("PL")).then_some(id)
+                    })
+                });
+            let id = if kind == "playlists" {
+                playlist_id
+            } else {
+                browse_id
+            }?;
+            let id = if kind == "playlists" {
+                id.strip_prefix("VL").unwrap_or(id)
+            } else {
+                id
+            };
+            let mut music_configs = Vec::new();
+            walk(renderer, "browseEndpointContextMusicConfig", &mut music_configs);
+            let page_type = music_configs
+                .iter()
+                .find_map(|config| config.get("pageType").and_then(Value::as_str));
+            let valid_kind = match kind {
+                "artists" => {
+                    id.starts_with("UC") || page_type == Some("MUSIC_PAGE_TYPE_ARTIST")
+                }
+                "albums" => {
+                    id.starts_with("MPRE") || page_type == Some("MUSIC_PAGE_TYPE_ALBUM")
+                }
+                "playlists" => playlist_id.is_some(),
+                _ => false,
+            };
+            if !valid_kind {
+                return None;
+            }
+            if !seen.insert(id.to_string()) {
+                return None;
+            }
+
+            let subtitle = renderer
+                .get("subtitle")
+                .or_else(|| renderer.get("longBylineText"))
+                .or_else(|| {
+                    renderer.pointer(
+                        "/flexColumns/1/musicResponsiveListItemFlexColumnRenderer/text",
+                    )
+                })
+                .map(runs_text)
+                .unwrap_or_default();
+
+            Some(SearchEntity {
+                id: id.to_string(),
+                title,
+                subtitle,
+                thumbnail: extract_best_thumbnail(renderer),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,6 +428,47 @@ mod tests {
         assert_eq!(songs[0].title, "Example Song");
         assert_eq!(songs[0].artist, "Example Artist");
         assert_eq!(songs[0].album, "Example Album");
+    }
+
+    #[test]
+    fn parses_artist_search_entities() {
+        let response = json!({
+            "musicTwoRowItemRenderer": {
+                "title": {"runs": [{"text": "Example Artist"}]},
+                "subtitle": {"runs": [{"text": "Artist"}]},
+                "navigationEndpoint": {"browseEndpoint": {"browseId": "UCartist"}},
+                "thumbnail": {
+                    "thumbnails": [{"url": "https://yt3.ggpht.com/artist=s512", "width": 512}]
+                }
+            }
+        });
+
+        let entities = parse_search_entities(&response, "artists");
+        assert_eq!(entities.len(), 1);
+        assert_eq!(entities[0].id, "UCartist");
+        assert_eq!(entities[0].title, "Example Artist");
+    }
+
+    #[test]
+    fn parses_playlist_ids_from_playlist_results() {
+        let response = json!({
+            "contents": [
+                {"musicTwoRowItemRenderer": {
+                    "title": {"simpleText": "Road Trip"},
+                    "subtitle": {"simpleText": "Playlist"},
+                    "navigationEndpoint": {"watchEndpoint": {"playlistId": "PL1234567890"}}
+                }},
+                {"musicTwoRowItemRenderer": {
+                    "title": {"simpleText": "Morning Drive"},
+                    "navigationEndpoint": {"browseEndpoint": {"browseId": "VLPLabcdefghij"}}
+                }}
+            ]
+        });
+
+        let entities = parse_search_entities(&response, "playlists");
+        assert_eq!(entities.len(), 2);
+        assert_eq!(entities[0].id, "PL1234567890");
+        assert_eq!(entities[1].id, "PLabcdefghij");
     }
 
     #[test]

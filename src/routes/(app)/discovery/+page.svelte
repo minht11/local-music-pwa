@@ -1,12 +1,13 @@
 <script lang="ts">
-	import { Search } from 'noph-ui'
 	import { onMount } from 'svelte'
 	import Button from '#lib/components/Button.svelte'
 	import IconButton from '#lib/components/IconButton.svelte'
 	import LibraryNavigation from '#lib/components/LibraryNavigation.svelte'
 	import { DEFAULT_CATEGORY, getCategoryLabel } from './categories.ts'
+	import type { DiscoverySearchKind } from './discovery-store.svelte.ts'
 	import { DiscoveryStore } from './discovery-store.svelte.ts'
 	import FeaturedSong from './FeaturedSong.svelte'
+	import SearchEntityCard from './SearchEntityCard.svelte'
 	import SongRow from './SongRow.svelte'
 	import SongsPlaceholder from './SongsPlaceholder.svelte'
 	import ViewSwitcher from './ViewSwitcher.svelte'
@@ -14,19 +15,35 @@
 	const store = new DiscoveryStore(usePlayer())
 	onMount(() => store.mount())
 
-	let searchTerm = $derived(store.query)
-	let isSearchExpanded = $state(false)
+	let searchTerm = $state(store.query)
+	$effect(() => {
+		searchTerm = store.query
+	})
 
 	const isDiscoverTab = $derived(store.activeTab === 'discover')
+	const entityKind = $derived(store.searchKind === 'songs' ? undefined : store.searchKind)
+	const entitySearch = $derived(isDiscoverTab && store.query && entityKind !== undefined)
 	const featuredSong = $derived(isDiscoverTab && store.category ? store.songs[0] : undefined)
 	const listSongs = $derived(featuredSong ? store.songs.slice(1) : store.songs)
+	const searchKinds: { kind: DiscoverySearchKind; label: () => string }[] = [
+		{ kind: 'songs', label: m.discoverySearchSongs },
+		{ kind: 'artists', label: m.discoverySearchArtists },
+		{ kind: 'albums', label: m.discoverySearchAlbums },
+		{ kind: 'playlists', label: m.discoverySearchPlaylists },
+	]
 	const heading = $derived.by(() => {
 		if (!isDiscoverTab) {
 			return m.discoverySavedTab()
 		}
 
+		if (entitySearch) {
+			return m.discoveryTopResults()
+		}
+
 		return store.category ? getCategoryLabel(store.category) : m.discoveryTopResults()
 	})
+
+	const submitSearch = () => store.search(searchTerm)
 </script>
 
 <svelte:head>
@@ -53,16 +70,49 @@
 			{/if}
 		</div>
 
-		<div class="discovery-search w-full max-w-2xl">
-			<Search
-				bind:value={searchTerm}
-				bind:expanded={isSearchExpanded}
-				placeholder={m.discoverySearchPlaceholder()}
-				onsearch={store.search}
+		<form
+			class="flex w-full max-w-2xl items-center gap-2 rounded-2xl border border-outlineVariant/45 bg-surfaceContainerHigh px-2 shadow-sm transition-[border-color,background-color,box-shadow] focus-within:border-primary/70 focus-within:shadow-none"
+			onsubmit={(event) => {
+				event.preventDefault()
+				submitSearch()
+			}}
+		>
+			<IconButton
+				icon="magnify"
+				tooltip={m.discoverySearchPlaceholder()}
+				ariaLabel={m.librarySearch()}
+				onclick={submitSearch}
 			/>
-		</div>
+			<input
+				bind:value={searchTerm}
+				type="search"
+				name="search"
+				placeholder={m.discoverySearchPlaceholder()}
+				aria-label={m.discoverySearchPlaceholder()}
+				class="h-12 min-w-0 flex-1 bg-transparent pr-3 text-body-md text-onSurface placeholder:text-onSurface/54 focus:outline-none"
+			>
+		</form>
 
 		<ViewSwitcher {store} />
+		{#if store.query && isDiscoverTab}
+			<div class="flex flex-wrap gap-2" role="group" aria-label={m.discoveryViews()}>
+				{#each searchKinds as { kind, label } (kind)}
+					<button
+						type="button"
+						aria-pressed={store.searchKind === kind}
+						class={[
+							'interactable rounded-full px-4 py-2 text-label-lg font-medium transition-colors',
+							store.searchKind === kind
+								? 'bg-primaryContainer text-onPrimaryContainer'
+								: 'bg-surfaceContainerLow text-onSurfaceVariant hover:bg-surfaceContainerHigh',
+						]}
+						onclick={() => store.selectSearchKind(kind)}
+					>
+						{label()}
+					</button>
+				{/each}
+			</div>
+		{/if}
 	</header>
 
 	{#if !store.isOnline}
@@ -100,7 +150,23 @@
 			{/if}
 		</div>
 
-		{#if store.songs.length > 0}
+		{#if entitySearch && entityKind}
+			{#if store.entities.length > 0}
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" role="list">
+					{#each store.entities as entity (entity.id)}
+						<div role="listitem">
+							<SearchEntityCard {entity} kind={entityKind} {store} />
+						</div>
+					{/each}
+				</div>
+			{:else if store.isLoading}
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+					{#each [1, 2, 3] as item (item)}
+						<div class="h-27 animate-pulse rounded-3xl bg-surfaceContainerLow"></div>
+					{/each}
+				</div>
+			{/if}
+		{:else if store.songs.length > 0}
 			{#if featuredSong}
 				<FeaturedSong song={featuredSong} {store} />
 			{/if}
@@ -125,18 +191,9 @@
 			role="status"
 		>
 			<p>{store.error}</p>
-			{#if store.isOnline && isDiscoverTab && store.songs.length === 0}
+			{#if store.isOnline && isDiscoverTab && store.songs.length === 0 && store.entities.length === 0}
 				<Button kind="toned" onclick={store.refresh}>{m.discoveryRetry()}</Button>
 			{/if}
 		</div>
 	{/if}
 </main>
-
-<style>
-	.discovery-search :global(:focus),
-	.discovery-search :global(:focus-visible),
-	.discovery-search :global(:focus-within) {
-		outline: none !important;
-		box-shadow: none !important;
-	}
-</style>

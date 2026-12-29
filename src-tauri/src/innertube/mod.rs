@@ -9,9 +9,12 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 use client::post;
-use parse::{parse_queue_song, parse_search_items, walk};
+use parse::{
+    extract_best_thumbnail, parse_queue_song, parse_search_entities, parse_search_items, runs_text,
+    walk,
+};
 
-pub use parse::{MusicItem, UNKNOWN_ALBUM, UNKNOWN_ARTIST, UNKNOWN_TITLE};
+pub use parse::{MusicItem, SearchEntity, UNKNOWN_ALBUM, UNKNOWN_ARTIST, UNKNOWN_TITLE};
 pub use playlist::{playlist, PlaylistInfo};
 
 pub struct PlayerInfo {
@@ -54,6 +57,104 @@ pub async fn search(query: &str) -> Result<Vec<MusicItem>, String> {
     }
 
     Ok(items)
+}
+
+pub async fn search_entities(query: &str, kind: &str) -> Result<Vec<SearchEntity>, String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let params = match kind {
+        "artists" => "EgWKAQIgAWoKEAoQAxAEEAkQBQ%3D%3D",
+        "albums" => "EgWKAQIYAWoKEAoQAxAEEAkQBQ%3D%3D",
+        "playlists" => "EgWKAQIoAWoKEAoQAxAEEAkQBQ%3D%3D",
+        _ => return Err(format!("Unsupported YouTube Music search type: {kind}")),
+    };
+    let filtered = post("search", json!({ "query": query, "params": params })).await;
+    if let Ok(response) = &filtered {
+        let entities = parse_search_entities(response, kind);
+        if !entities.is_empty() {
+            return Ok(entities);
+        }
+    }
+
+    let fallback = post("search", json!({ "query": query }))
+        .await
+        .map_err(|fallback_error| match filtered {
+            Err(filtered_error) => format!(
+                "YouTube Music search failed. Filtered request: {filtered_error}. Fallback request: {fallback_error}"
+            ),
+            Ok(_) => fallback_error,
+        })?;
+
+    Ok(parse_search_entities(&fallback, kind))
+}
+
+fn normalize_artist_name(value: &str) -> String {
+    let normalized = value.trim().to_lowercase();
+    normalized
+        .strip_suffix(" - topic")
+        .unwrap_or(&normalized)
+        .trim()
+        .to_string()
+}
+
+fn find_artist_artwork(response: &Value, artist_name: &str) -> Option<String> {
+    let wanted = normalize_artist_name(artist_name);
+    let mut renderers = Vec::new();
+    walk(response, "musicTwoRowItemRenderer", &mut renderers);
+
+    renderers.into_iter().find_map(|renderer| {
+        let title = renderer.get("title").map(runs_text).unwrap_or_default();
+        if normalize_artist_name(&title) != wanted {
+            return None;
+        }
+
+        let artwork = extract_best_thumbnail(renderer);
+        let url = reqwest::Url::parse(&artwork).ok()?;
+        let host = url.host_str()?.to_ascii_lowercase();
+        if url.scheme() == "https"
+            && (host.ends_with(".googleusercontent.com") || host.ends_with(".ggpht.com"))
+        {
+            Some(artwork)
+        } else {
+            None
+        }
+    })
+}
+
+/// Looks up an artist's YouTube Music profile image by exact artist name.
+pub async fn artist_artwork(artist_name: &str) -> Result<Option<String>, String> {
+    let artist_name = artist_name.trim();
+    if artist_name.is_empty() || artist_name.len() > 200 {
+        return Ok(None);
+    }
+
+    let filtered = post(
+        "search",
+        json!({
+            "query": artist_name,
+            "params": "EgWKAQIgAWoKEAoQAxAEEAkQBQ%3D%3D"
+        }),
+    )
+    .await;
+    if let Ok(response) = &filtered {
+        if let Some(artwork) = find_artist_artwork(response, artist_name) {
+            return Ok(Some(artwork));
+        }
+    }
+
+    let response = post("search", json!({ "query": artist_name }))
+        .await
+        .map_err(|fallback_error| match filtered {
+            Err(filtered_error) => format!(
+                "YouTube Music artist search failed. Filtered request: {filtered_error}. Fallback request: {fallback_error}"
+            ),
+            Ok(_) => fallback_error,
+        })?;
+
+    Ok(find_artist_artwork(&response, artist_name))
 }
 
 /// Details of exactly one video. Uses the queue instead of the player, which YouTube
@@ -166,4 +267,51 @@ pub async fn lyrics(video_id: &str) -> Result<Value, String> {
         return Err("YouTube Music has no transcript or synced lyrics for this track.".into());
     }
     Ok(json!({ "videoId": video_id, "cues": cues }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_artwork_for_an_exact_artist_match() {
+        let response = json!({
+            "musicTwoRowItemRenderer": {
+                "title": {"runs": [{"text": "Artist Name"}]},
+                "thumbnailRenderer": {
+                    "musicThumbnailRenderer": {
+                        "thumbnail": {
+                            "thumbnails": [{
+                                "url": "https://yt3.ggpht.com/artist=s512",
+                                "width": 512
+                            }]
+                        }
+                    }
+                }
+            }
+        });
+
+        assert_eq!(
+            find_artist_artwork(&response, "Artist Name").as_deref(),
+            Some("https://yt3.ggpht.com/artist=w544-h544-l90-rj")
+        );
+        assert_eq!(find_artist_artwork(&response, "Another Artist"), None);
+    }
+
+    #[test]
+    fn matches_youtube_topic_artist_names_case_insensitively() {
+        let response = json!({
+            "musicTwoRowItemRenderer": {
+                "title": {"simpleText": "Artist Name - Topic"},
+                "thumbnail": {
+                    "thumbnails": [{
+                        "url": "https://lh3.googleusercontent.com/artist=s512",
+                        "width": 512
+                    }]
+                }
+            }
+        });
+
+        assert!(find_artist_artwork(&response, "artist name").is_some());
+    }
 }
