@@ -156,7 +156,8 @@ pub async fn embed_track_metadata(
         with_artwork,
         &output_path,
         Some(metadata),
-    );
+    )
+    .await;
     if !embedded {
         let _ = tokio::fs::remove_file(&output_path).await;
         if with_artwork.is_none() {
@@ -168,7 +169,8 @@ pub async fn embed_track_metadata(
             None,
             &output_path,
             Some(metadata),
-        );
+        )
+        .await;
         if !tagged_without_artwork {
             return None;
         }
