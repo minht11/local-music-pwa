@@ -244,6 +244,9 @@ overrides:
   ws: '>=8.23.0'
   zod: '>=4.6.6'
 
+patchedDependencies:
+  '@uimaxbai/am-lyrics@1.11.2': 2e0ca2ad07aacfdf560a0de9150c18bc9b19ab61ef715f320b14ce3b803f42c4
+
 importers:
 
   .:
@@ -256,7 +259,7 @@ importers:
         version: 3.17.11
       '@uimaxbai/am-lyrics':
         specifier: ^1.8.8
-        version: 1.11.2
+        version: 1.11.2(patch_hash=2e0ca2ad07aacfdf560a0de9150c18bc9b19ab61ef715f320b14ce3b803f42c4)
       color-space:
         specifier: ^3.1.0
         version: 3.1.0
@@ -2455,7 +2458,7 @@ snapshots:
     dependencies:
       '@types/node': 26.6.4
 
-  '@uimaxbai/am-lyrics@1.11.2':
+  '@uimaxbai/am-lyrics@1.11.2(patch_hash=2e0ca2ad07aacfdf560a0de9150c18bc9b19ab61ef715f320b14ce3b803f42c4)':
     dependencies:
       '@babel/runtime': 7.29.20
       '@spicylyrics/client-sdk': 0.0.2

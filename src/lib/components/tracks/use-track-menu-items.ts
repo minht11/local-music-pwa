@@ -1,6 +1,8 @@
 import { goto } from '$app/navigation'
 import { resolve } from '$app/paths'
 import { getDatabase } from '#lib/db/database.ts'
+import { downloadSong, getErrorReason } from '#lib/discovery/download.ts'
+import { songFromSavedTrack } from '#lib/discovery/song.ts'
 import type { TrackData } from '#lib/library/get/value.ts'
 import { toggleFavoriteTrack } from '#lib/library/playlists-actions.ts'
 import type { MenuActionItem, MenuItem } from '../menu/types.ts'
@@ -19,6 +21,7 @@ export interface TrackRowLocator {
 const DEFAULT_VISIBILITY = {
 	playNext: true,
 	addToQueue: true,
+	download: true,
 	addToPlaylist: true,
 	removeFromLibrary: true,
 	addToFavorites: true,
@@ -120,6 +123,7 @@ export const useTrackMenuItems = (
 		const albumName = track.album
 		// In a future we should handle ability to view multiple artists
 		const artistName = track.artists[0]
+		const youtubeSong = songFromSavedTrack(track)
 
 		const predefinedItems: UnfilteredPredefinedMenuItem[] = [
 			{
@@ -166,6 +170,27 @@ export const useTrackMenuItems = (
 					})
 				},
 			},
+			youtubeSong
+				? {
+						key: 'download',
+						label: m.youtubeTrackDownload(),
+						action: () => {
+							void downloadSong(youtubeSong)
+								.then(() => {
+									snackbar({
+										id: `youtube-track-download-${track.id}`,
+										message: m.discoverySavedOffline(),
+									})
+								})
+								.catch((error: unknown) => {
+									snackbar({
+										id: `youtube-track-download-${track.id}`,
+										message: getErrorReason(error),
+									})
+								})
+						},
+					}
+				: undefined,
 		]
 
 		const menuItems = getMenuItemsFn()

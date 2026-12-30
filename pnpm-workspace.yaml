@@ -13,3 +13,5 @@ allowBuilds:
   '@biomejs/biome': false
   '@tailwindcss/oxide': false
 
+patchedDependencies:
+  '@uimaxbai/am-lyrics@1.11.2': patches/@uimaxbai__am-lyrics@1.11.2.patch

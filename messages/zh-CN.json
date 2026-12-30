@@ -164,6 +164,8 @@
 	"playerLyrics": "歌词",
 	"playerLyricsLoading": "正在加载歌词…",
 	"playerLyricsNotFound": "Lyrics not found",
+	"playerLyricsRomanizationError": "歌词罗马化失败。请再次点击重试。",
+	"playerLyricsTranslationError": "歌词翻译失败。请再次点击重试。",
 	"playerNextFrom": "即将播放自：{name}",
 	"playerNextInQueue": "队列中的下一首",
 	"playerNextUp": "即将播放",
@@ -302,5 +304,7 @@
 	"youtubePlaylistDownloadedPartially": "已下载 {count} 首曲目，{failed} 首失败。",
 	"youtubePlaylistDownloading": "正在下载 {completed}/{total}",
 	"youtubePlaylistImportedDescription": "从 YouTube Music 导入",
-	"youtubePlaylistNothingToDownload": "此播放列表没有可下载的 YouTube 曲目。"
+	"youtubePlaylistNothingToDownload": "此播放列表没有可下载的 YouTube 曲目。",
+	"youtubePlaylistStoppedEarly": "已提前停止，跳过 {count} 首曲目。",
+	"youtubeTrackDownload": "下载"
 }

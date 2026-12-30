@@ -118,5 +118,21 @@ export const getYtdlpStatus = (): Promise<YtdlpStatus> => invokeDesktop('ytdlp_s
 export const downloadWithYtdlp = async (options: YtdlpDownloadOptions): Promise<AudioDownload> =>
 	decodeAudioDownload(await invokeDesktop<ArrayBuffer>('ytdlp_download', { options }))
 
-export const downloadInnerTubeTrack = async (videoId: string): Promise<AudioDownload> =>
-	decodeAudioDownload(await invokeDesktop<ArrayBuffer>('download_track_bytes', { videoId }))
+export const downloadInnerTubeTrack = async (song: {
+	videoId: string
+	title: string
+	artist: string
+	album: string
+	artwork: string
+}): Promise<AudioDownload> =>
+	decodeAudioDownload(
+		await invokeDesktop<ArrayBuffer>('download_track_bytes', {
+			videoId: song.videoId,
+			metadata: {
+				title: song.title,
+				artist: song.artist,
+				album: song.album,
+				artworkUrl: song.artwork || undefined,
+			},
+		}),
+	)

@@ -164,6 +164,8 @@
 	"playerLyrics": "Liedtexte",
 	"playerLyricsLoading": "Liedtexte werden geladen…",
 	"playerLyricsNotFound": "Lyrics not found",
+	"playerLyricsRomanizationError": "Die Umschrift der Liedtexte ist fehlgeschlagen. Klicke erneut, um es noch einmal zu versuchen.",
+	"playerLyricsTranslationError": "Die Übersetzung der Liedtexte ist fehlgeschlagen. Klicke erneut, um es noch einmal zu versuchen.",
 	"playerNextFrom": "Als Nächstes aus: {name}",
 	"playerNextInQueue": "Als Nächstes in der Warteschlange",
 	"playerNextUp": "Als Nächstes",
@@ -302,5 +304,7 @@
 	"youtubePlaylistDownloadedPartially": "{count} Titel heruntergeladen, {failed} fehlgeschlagen.",
 	"youtubePlaylistDownloading": "Wird heruntergeladen: {completed}/{total}",
 	"youtubePlaylistImportedDescription": "Aus YouTube Music importiert",
-	"youtubePlaylistNothingToDownload": "Diese Wiedergabeliste enthält keine YouTube-Titel zum Herunterladen."
+	"youtubePlaylistNothingToDownload": "Diese Wiedergabeliste enthält keine YouTube-Titel zum Herunterladen.",
+	"youtubePlaylistStoppedEarly": "Vorzeitig beendet; {count} Titel übersprungen.",
+	"youtubeTrackDownload": "Herunterladen"
 }

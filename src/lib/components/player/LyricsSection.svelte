@@ -3,6 +3,7 @@
 	import { formatArtists } from '#lib/library/format.ts'
 	import { watchCustomCss } from '#lib/platform/custom-css.ts'
 	import { getYouTubeVideoId } from '#lib/stores/player/external-tracks.ts'
+	import { getLocale } from '#i18n/runtime'
 	import Loading from '../Loading.svelte'
 
 	type LyricsElement = HTMLElement & {
@@ -108,9 +109,23 @@
 			player.seek(timestamp / 1000)
 			player.play()
 		}
+		const handleAlternateError = (event: Event) => {
+			const { kind } = (event as CustomEvent<{ kind: 'translation' | 'romanization' }>).detail
+			snackbar({
+				id: `player-lyrics-${kind}-error`,
+				message:
+					kind === 'translation'
+						? m.playerLyricsTranslationError()
+						: m.playerLyricsRomanizationError(),
+			})
+		}
 		current.addEventListener('line-click', handleLineClick)
+		current.addEventListener('lyrics-alternate-error', handleAlternateError)
 
-		return () => current.removeEventListener('line-click', handleLineClick)
+		return () => {
+			current.removeEventListener('line-click', handleLineClick)
+			current.removeEventListener('lyrics-alternate-error', handleAlternateError)
+		}
 	})
 </script>
 
@@ -129,6 +144,7 @@
 				song-artist={formatArtists(track.artists)}
 				song-album={track.album}
 				song-duration={track.duration * 1000}
+				translation-language={getLocale()}
 				highlight-color="var(--color-primary)"
 				font-family="var(--font-sans)"
 				autoscroll

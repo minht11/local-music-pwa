@@ -20,8 +20,8 @@
 	import { getInnerTubeArtistArtwork } from '#lib/discovery/innertube.ts'
 	import {
 		downloadYouTubeMusicPlaylistOffline,
-		isYouTubeMusicPlaylist,
 		type PlaylistOfflineDownloadResult,
+		playlistContainsYouTubeTracks,
 	} from '#lib/discovery/playlist-import.ts'
 	import {
 		createManagedArtwork,
@@ -45,6 +45,7 @@
 	/** Null unless a download is running. */
 	let downloadProgress = $state.raw<{ completed: number; total: number } | null>(null)
 	let artistArtwork = $state<string>()
+	let playlistHasYouTubeTracks = $state(false)
 
 	initPageQueries(() => data)
 
@@ -81,23 +82,71 @@
 	})
 
 	const isFavoritesView = $derived(slug === 'playlists' && item.id === FAVORITE_PLAYLIST_ID)
-	const isYouTubePlaylist = $derived(
-		slug === 'playlists' && isYouTubeMusicPlaylist(item as Playlist),
-	)
 
-	const getDownloadMessage = (result: PlaylistOfflineDownloadResult) => {
-		if (result.failed > 0) {
-			const summary = m.youtubePlaylistDownloadedPartially({
-				count: result.downloaded,
-				failed: result.failed,
-			})
-
-			return result.failureReason ? `${summary} ${result.failureReason}` : summary
+	$effect(() => {
+		if (slug !== 'playlists') {
+			playlistHasYouTubeTracks = false
+			return
 		}
 
-		return result.downloaded > 0
-			? m.youtubePlaylistDownloaded({ count: result.downloaded })
-			: m.youtubePlaylistAlreadyOffline()
+		const playlistTracks = tracks
+		if (!('entries' in playlistTracks)) {
+			playlistHasYouTubeTracks = false
+			return
+		}
+
+		const playlistId = item.id
+		let cancelled = false
+		playlistHasYouTubeTracks = false
+		untrack(() => {
+			void playlistContainsYouTubeTracks(playlistId)
+				.then((hasTracks) => {
+					if (!cancelled) {
+						playlistHasYouTubeTracks = hasTracks
+					}
+				})
+				.catch((error: unknown) => {
+					if (!cancelled) {
+						snackbar.unexpectedError(error)
+					}
+				})
+		})
+
+		return () => {
+			cancelled = true
+		}
+	})
+
+	const getDownloadMessage = (result: PlaylistOfflineDownloadResult) => {
+		const failureDetails = result.failures
+			.map(({ title, reason }) => `${title}: ${reason}`)
+			.join('\n')
+		const stoppedEarly =
+			result.skipped > 0 && result.stopReason
+				? `${m.youtubePlaylistStoppedEarly({ count: result.skipped })} ${result.stopReason}`
+				: ''
+
+		if (result.failed > 0) {
+			return [
+				m.youtubePlaylistDownloadedPartially({
+					count: result.downloaded,
+					failed: result.failed,
+				}),
+				failureDetails,
+				stoppedEarly,
+			]
+				.filter(Boolean)
+				.join('\n')
+		}
+
+		return [
+			result.downloaded > 0
+				? m.youtubePlaylistDownloaded({ count: result.downloaded })
+				: m.youtubePlaylistAlreadyOffline(),
+			stoppedEarly,
+		]
+			.filter(Boolean)
+			.join('\n')
 	}
 
 	const downloadPlaylistOffline = async () => {
@@ -305,7 +354,7 @@
 					<Icon type="shuffle" />
 					{m.shuffle()}
 				</Button>
-				{#if isYouTubePlaylist}
+				{#if playlistHasYouTubeTracks}
 					<Button
 						kind="outlined"
 						disabled={downloadProgress !== null || rows.count === 0}

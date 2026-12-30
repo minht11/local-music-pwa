@@ -164,6 +164,8 @@
 	"playerLyrics": "गीत के बोल",
 	"playerLyricsLoading": "गीत के बोल लोड हो रहे हैं…",
 	"playerLyricsNotFound": "Lyrics not found",
+	"playerLyricsRomanizationError": "गीत के बोल का लिप्यंतरण विफल हुआ। फिर से कोशिश करने के लिए दोबारा क्लिक करें।",
+	"playerLyricsTranslationError": "गीत के बोल का अनुवाद विफल हुआ। फिर से कोशिश करने के लिए दोबारा क्लिक करें।",
 	"playerNextFrom": "इससे आगे: {name}",
 	"playerNextInQueue": "कतार में अगला",
 	"playerNextUp": "अगला",
@@ -302,5 +304,7 @@
 	"youtubePlaylistDownloadedPartially": "{count} ट्रैक डाउनलोड हुए, {failed} विफल रहे।",
 	"youtubePlaylistDownloading": "डाउनलोड हो रहा है {completed}/{total}",
 	"youtubePlaylistImportedDescription": "YouTube Music से आयातित",
-	"youtubePlaylistNothingToDownload": "इस प्लेलिस्ट में डाउनलोड करने योग्य कोई YouTube ट्रैक नहीं है।"
+	"youtubePlaylistNothingToDownload": "इस प्लेलिस्ट में डाउनलोड करने योग्य कोई YouTube ट्रैक नहीं है।",
+	"youtubePlaylistStoppedEarly": "पहले रोक दिया गया; {count} ट्रैक छोड़े गए।",
+	"youtubeTrackDownload": "डाउनलोड करें"
 }

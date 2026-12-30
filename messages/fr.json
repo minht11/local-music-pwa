@@ -164,6 +164,8 @@
 	"playerLyrics": "Paroles",
 	"playerLyricsLoading": "Chargement des paroles…",
 	"playerLyricsNotFound": "Lyrics not found",
+	"playerLyricsRomanizationError": "Échec de la romanisation des paroles. Cliquez à nouveau pour réessayer.",
+	"playerLyricsTranslationError": "Échec de la traduction des paroles. Cliquez à nouveau pour réessayer.",
 	"playerNextFrom": "À suivre de : {name}",
 	"playerNextInQueue": "À suivre dans la file d’attente",
 	"playerNextUp": "À suivre",
@@ -302,5 +304,7 @@
 	"youtubePlaylistDownloadedPartially": "{count} titres téléchargés, {failed} en échec.",
 	"youtubePlaylistDownloading": "Téléchargement {completed}/{total}",
 	"youtubePlaylistImportedDescription": "Importée depuis YouTube Music",
-	"youtubePlaylistNothingToDownload": "Cette liste ne contient aucun titre YouTube à télécharger."
+	"youtubePlaylistNothingToDownload": "Cette liste ne contient aucun titre YouTube à télécharger.",
+	"youtubePlaylistStoppedEarly": "Arrêt anticipé ; {count} titres ignorés.",
+	"youtubeTrackDownload": "Télécharger"
 }

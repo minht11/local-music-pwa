@@ -164,6 +164,8 @@
 	"playerLyrics": "歌詞",
 	"playerLyricsLoading": "歌詞を読み込み中…",
 	"playerLyricsNotFound": "Lyrics not found",
+	"playerLyricsRomanizationError": "歌詞をローマ字化できませんでした。もう一度クリックして再試行してください。",
+	"playerLyricsTranslationError": "歌詞を翻訳できませんでした。もう一度クリックして再試行してください。",
 	"playerNextFrom": "再生元: {name}",
 	"playerNextInQueue": "キュー内の次の曲",
 	"playerNextUp": "この後の曲",
@@ -302,5 +304,7 @@
 	"youtubePlaylistDownloadedPartially": "{count} 曲をダウンロードし、{failed} 曲が失敗しました。",
 	"youtubePlaylistDownloading": "ダウンロード中 {completed}/{total}",
 	"youtubePlaylistImportedDescription": "YouTube Music からインポート",
-	"youtubePlaylistNothingToDownload": "このプレイリストにはダウンロードできる YouTube の曲がありません。"
+	"youtubePlaylistNothingToDownload": "このプレイリストにはダウンロードできる YouTube の曲がありません。",
+	"youtubePlaylistStoppedEarly": "途中で停止しました。{count} 曲をスキップしました。",
+	"youtubeTrackDownload": "ダウンロード"
 }

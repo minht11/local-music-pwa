@@ -150,6 +150,7 @@ export default defineConfig(async ({ command, isPreview }): Promise<UserConfig> 
 							'self',
 							...DESKTOP_IPC_SOURCES,
 							'https://lyrics.adi.rest',
+							'https://translate.googleapis.com',
 							...COVER_HOSTS,
 							...ANIMATED_COVER_HOSTS,
 						],

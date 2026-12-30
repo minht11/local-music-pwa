@@ -16,8 +16,8 @@ const YOUTUBE_HOSTS = ['music.youtube.com', 'youtube.com', 'www.youtube.com', 'm
 const PLAYLIST_ID = /^[\w-]{10,100}$/
 const SAVE_BATCH_SIZE = 8
 const CONCURRENT_DOWNLOADS = 2
-/** Failures in a row that show a general problem, like YouTube blocking the connection. */
-const MAX_CONSECUTIVE_FAILURES = 3
+const NETWORK_OR_BLOCKING_ERROR =
+	/\b(network|fetch failed|failed to fetch|connection (?:refused|reset|closed|error|timed out)|failed to connect|connect(?:ion)? (?:error|failed|timed out)|error sending request|dns|name resolution|timed? out|timeout|http(?: error)?\s*(?:403|429|5\d\d)|forbidden|rate.?limit|too many requests|not a bot|block(?:ed|ing))\b/i
 
 /** Playlists imported before `source` was stored can only be recognised by their description. */
 const LEGACY_IMPORT_MARKER = 'Imported from YouTube Music'
@@ -155,8 +155,9 @@ export interface PlaylistOfflineDownloadResult {
 	downloaded: number
 	alreadyDownloaded: number
 	failed: number
-	/** Why the first failed track could not be downloaded. */
-	failureReason?: string
+	skipped: number
+	failures: { title: string; reason: string }[]
+	stopReason?: string
 }
 
 const getPlaylistSongs = async (playlistId: number): Promise<DiscoverySong[]> => {
@@ -168,6 +169,22 @@ const getPlaylistSongs = async (playlistId: number): Promise<DiscoverySong[]> =>
 		.map((track) => track && songFromSavedTrack(track))
 		.filter((song) => song !== undefined)
 		.map((song) => getCachedSongMetadata(song.videoId) ?? song)
+}
+
+export const playlistContainsYouTubeTracks = async (playlistId: number): Promise<boolean> => {
+	const db = await getDatabase()
+	const entries = await db.getAllFromIndex('playlistEntries', 'playlistId', playlistId)
+	const tracks = await Promise.all(entries.map((entry) => db.get('tracks', entry.trackId)))
+
+	return tracks.some((track) => track !== undefined && songFromSavedTrack(track) !== undefined)
+}
+
+const isNetworkOrBlockingError = (error: unknown, reason: string): boolean => {
+	const messages = [
+		reason,
+		...(error instanceof AggregateError ? [...error.errors].map(getErrorReason) : []),
+	]
+	return messages.some((message) => NETWORK_OR_BLOCKING_ERROR.test(message))
 }
 
 /** Downloads the audio of every YouTube track in a playlist. */
@@ -186,30 +203,34 @@ export const downloadYouTubeMusicPlaylistOffline = async (
 		downloaded: 0,
 		alreadyDownloaded: 0,
 		failed: 0,
+		skipped: 0,
+		failures: [],
 	}
 	let completed = 0
-	let consecutiveFailures = 0
+	let stopRequested = false
+	let stopReason: string | undefined
 	onProgress?.(completed, total)
 
 	const pending = songs.values()
 	const worker = async () => {
-		// Workers share one iterator, so each song is taken exactly once.
-		for (const song of pending) {
-			if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-				// More requests would fail too and prolong a block.
-				result.failed += 1
-				continue
+		while (!stopRequested) {
+			const next = pending.next()
+			if (next.done) {
+				return
 			}
 
 			try {
-				const { alreadyDownloaded } = await downloadSong(song)
+				const { alreadyDownloaded } = await downloadSong(next.value)
 				result[alreadyDownloaded ? 'alreadyDownloaded' : 'downloaded'] += 1
-				consecutiveFailures = 0
 			} catch (error) {
-				console.error(`Failed to download "${song.title}"`, error)
+				const reason = getErrorReason(error)
+				console.error(`Failed to download "${next.value.title}"`, error)
 				result.failed += 1
-				result.failureReason ??= getErrorReason(error)
-				consecutiveFailures += 1
+				result.failures.push({ title: next.value.title, reason })
+				if (isNetworkOrBlockingError(error, reason)) {
+					stopRequested = true
+					stopReason = reason
+				}
 			}
 			completed += 1
 			onProgress?.(completed, total)
@@ -218,6 +239,10 @@ export const downloadYouTubeMusicPlaylistOffline = async (
 
 	// Bounded to avoid saturating the network and the disk.
 	await Promise.all(Array.from({ length: CONCURRENT_DOWNLOADS }, worker))
+	result.skipped = total - completed
+	if (stopReason) {
+		result.stopReason = stopReason
+	}
 
 	return result
 }
