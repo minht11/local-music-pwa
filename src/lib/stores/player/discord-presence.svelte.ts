@@ -1,7 +1,7 @@
 import type { Track } from '#lib/db/entities.ts'
 import { resolveSongMetadata } from '#lib/discovery/resolve-metadata.ts'
 import { songFromTrack } from '#lib/discovery/song.ts'
-import { isYouTubeImageUrl } from '#lib/helpers/utils/youtube-image.ts'
+import { isRejectedYouTubeArtworkUrl } from '#lib/helpers/utils/youtube-image.ts'
 import { getSavedYouTubeVideoId } from '#lib/library/discovery-tracks.ts'
 import { formatArtists, knownOrUndefined } from '#lib/library/format.ts'
 import { isDesktopApp } from '#lib/platform/desktop.ts'
@@ -114,7 +114,9 @@ export class DiscordPresenceController {
 		}
 
 		const original = track.artworkUrl
-		return isSafeArtworkUrl(original) && !isYouTubeImageUrl(original) ? original : undefined
+		return isSafeArtworkUrl(original) && !isRejectedYouTubeArtworkUrl(original)
+			? original
+			: undefined
 	}
 
 	async #lookUpCover(track: Track, videoId: string): Promise<void> {

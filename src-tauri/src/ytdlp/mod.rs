@@ -4,6 +4,8 @@ mod artwork;
 mod binary;
 mod download;
 
+pub(crate) use artwork::{embed_track_metadata, TrackMetadata};
+pub(crate) use binary::find_binary;
 pub use binary::{status, YtdlpStatus};
 pub use download::{download_audio, YtdlpDownloadOptions};
 

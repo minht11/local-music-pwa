@@ -50,7 +50,7 @@ export const getErrorReason = (error: unknown): string => {
 
 const fetchAudio = async (song: DiscoverySong): Promise<AudioDownload> => {
 	if (!(await isYtdlpAvailable())) {
-		return downloadInnerTubeTrack(song.videoId)
+		return downloadInnerTubeTrack(song)
 	}
 
 	try {
@@ -69,7 +69,7 @@ const fetchAudio = async (song: DiscoverySong): Promise<AudioDownload> => {
 		// An installed yt-dlp can be outdated or blocked, which must not make it
 		// a hard dependency.
 		try {
-			return await downloadInnerTubeTrack(song.videoId)
+			return await downloadInnerTubeTrack(song)
 		} catch (error) {
 			throw new AggregateError([ytdlpError, error], getErrorReason(ytdlpError))
 		}

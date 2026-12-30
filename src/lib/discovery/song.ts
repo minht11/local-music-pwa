@@ -1,5 +1,8 @@
 import type { Track } from '#lib/db/entities.ts'
-import { isVideoFrameUrl, isYouTubeImageUrl } from '#lib/helpers/utils/youtube-image.ts'
+import {
+	isRejectedYouTubeArtworkUrl,
+	isYouTubeAlbumArtworkUrl,
+} from '#lib/helpers/utils/youtube-image.ts'
 import { getSavedYouTubeVideoId } from '#lib/library/discovery-tracks.ts'
 import { knownOrUndefined } from '#lib/library/format.ts'
 import type { InnerTubeSong } from './innertube.ts'
@@ -112,11 +115,11 @@ const getArtworkRank = (artwork: string | undefined): number => {
 		return 0
 	}
 
-	if (isVideoFrameUrl(artwork)) {
+	if (isRejectedYouTubeArtworkUrl(artwork)) {
 		return 1
 	}
 
-	return isYouTubeImageUrl(artwork) ? 3 : 2
+	return isYouTubeAlbumArtworkUrl(artwork) ? 3 : 2
 }
 
 const mergeArtwork = (existing: string, incoming: string | undefined): string =>

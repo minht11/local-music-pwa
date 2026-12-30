@@ -43,7 +43,7 @@ describe('YouTube Now Playing bridge', () => {
 
 		messageListener({
 			source: parent,
-			origin: 'http://localhost:5173',
+			origin: 'tauri://localhost',
 			data: {
 				type: 'metadata',
 				metadata: {
@@ -59,5 +59,12 @@ describe('YouTube Now Playing bridge', () => {
 		expect(published[0].artwork).toContainEqual(
 			expect.objectContaining({ src: 'https://example.com/cover.jpg' }),
 		)
+
+		messageListener({
+			source: parent,
+			origin: 'https://attacker.example',
+			data: { type: 'metadata', metadata: { title: 'Untrusted' } },
+		})
+		expect(published).toHaveLength(1)
 	})
 })

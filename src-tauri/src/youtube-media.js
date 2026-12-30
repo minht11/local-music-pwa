@@ -3,7 +3,8 @@
 // app's metadata and sends its buttons back to the player page.
 {
 	const YOUTUBE_HOST = /(^|\.)youtube(-nocookie)?\.com$/
-	const PLAYER_PAGE_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/
+	const PLAYER_PAGE_ORIGIN =
+		/^(?:http:\/\/(?:localhost|127\.0\.0\.1):\d+|tauri:\/\/localhost|https:\/\/tauri\.localhost)$/
 
 	;(() => {
 		const host = location.hostname

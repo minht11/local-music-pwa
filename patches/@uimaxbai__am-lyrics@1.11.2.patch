@@ -1,0 +1,385 @@
+diff --git a/dist/src/AmLyrics.d.ts b/dist/src/AmLyrics.d.ts
+index b0af9f5ffd7eac99170743651171204a312416ea..996650cfa2a45955907c147480216669661147a3 100644
+--- a/dist/src/AmLyrics.d.ts
++++ b/dist/src/AmLyrics.d.ts
+@@ -35,6 +35,7 @@ export declare class AmLyrics extends LitElement {
+     focusStyle: 'default' | 'bright' | 'dark';
+     /** Translation presentation mode: inline subtitle or replacement. */
+     translationMode: 'subtitle' | 'replace';
++    translationLanguage: string;
+     /** Viewport/platform typographic preset matching iOS LyricsSpecs. */
+     layoutPreset: 'default' | 'ipad' | 'vision' | 'tv';
+     /** Disable tap-to-seek interactions when true (iOS ignoreTaps). */
+diff --git a/dist/src/am-lyrics.js b/dist/src/am-lyrics.js
+index 810a15ef7bcb7e2d0c11fdfdb29c942326c9b48d..c78740c29bdc4215001b7d2e5394828eea83f0d3 100644
+--- a/dist/src/am-lyrics.js
++++ b/dist/src/am-lyrics.js
+@@ -816,8 +816,14 @@ class GoogleService {
+           // With batching/newlines, Google sometimes returns one large segment with newlines,
+           // or multiple segments. We need to reconstruct the full text first.
+           const fullTranslation = data?.[0]?.map(seg => seg?.[0]).join('') || '';
++          if (!fullTranslation.trim()) {
++            throw new Error('Empty translation response');
++          }
+           // Split by newline to get individual lines back
+           const lines = fullTranslation.split('\n');
++          if (lines.length < batch.length) {
++            throw new Error('Incomplete translation response');
++          }
+           // Edge case: Google might strip trailing newlines or add extra.
+           // If we sent N lines, we expect N lines back approx.
+           // However, empty lines in input were filtered out before sending.
+@@ -830,9 +836,6 @@ class GoogleService {
+             // Safe access
+             if (i < lines.length) {
+               translatedResults[originalIdx] = lines[i];
+-            } else {
+-              // Fallback if response is shorter
+-              translatedResults[originalIdx] = batch[i];
+             }
+           });
+           success = true;
+@@ -842,10 +845,7 @@ class GoogleService {
+             // eslint-disable-next-line no-await-in-loop
+             await GoogleService.delay(CONFIG.GOOGLE.RETRY_DELAY_MS * 2 ** (attempt - 1));
+           } else {
+-            // Fail: fill with original
+-            indices.forEach((originalIdx, i) => {
+-              translatedResults[originalIdx] = batch[i];
+-            });
++            throw e;
+           }
+         }
+       }
+@@ -939,10 +939,14 @@ class GoogleService {
+           try {
+             const romanizeUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=rm&q=${encodeURIComponent(text)}`;
+             const response = await GoogleService.fetchWithTimeout(romanizeUrl);
++            if (!response.ok) throw new Error(`Status ${response.status}`);
+             const data = await response.json();
+             // Response format is [[["...","...","...","romanization"]],...]
+             // or [null, ...] for English/Latin input where no romanization is needed
+             const romanized = data?.[0]?.[0]?.[3] || text;
++            if (romanized === text) {
++              throw new Error('Empty romanization response');
++            }
+             romanizedTexts.push(romanized);
+             success = true;
+           } catch (error) {
+@@ -958,7 +962,7 @@ class GoogleService {
+         if (!success) {
+           // eslint-disable-next-line no-console
+           console.error(`GoogleService: Failed to romanize text "${text}" after ${CONFIG.GOOGLE.MAX_RETRIES} attempts. Last error:`, lastError);
+-          romanizedTexts.push(text); // Fallback to original text
++          throw lastError ?? new Error('Romanization failed');
+         }
+       }
+     }
+@@ -1477,6 +1481,7 @@ class AmLyrics extends i$2 {
+     this.focusStyle = 'default';
+     /** Translation presentation mode: inline subtitle or replacement. */
+     this.translationMode = 'subtitle';
++    this.translationLanguage = 'en';
+     /** Viewport/platform typographic preset matching iOS LyricsSpecs. */
+     this.layoutPreset = 'default';
+     /** Disable tap-to-seek interactions when true (iOS ignoreTaps). */
+@@ -1691,6 +1696,14 @@ class AmLyrics extends i$2 {
+         } catch (e) {
+           // eslint-disable-next-line no-console
+           console.error('Romanization failed', e);
++          this.showRomanization = false;
++          this.dispatchEvent(new CustomEvent('lyrics-alternate-error', {
++            detail: {
++              kind: 'romanization'
++            },
++            bubbles: true,
++            composed: true
++          }));
+         } finally {
+           this.updatingAlternates = false;
+           this.isLoading = false;
+@@ -1726,7 +1739,7 @@ class AmLyrics extends i$2 {
+             this.isLoading = false;
+             return;
+           }
+-          const result = await GoogleService.translate(textToTranslate, 'en');
++          const result = await GoogleService.translate(textToTranslate, this.translationLanguage);
+           const translations = Array.isArray(result) ? result : [result];
+           const newLyrics = this.lyrics.map((line, index) => {
+             if (line.translation) return line;
+@@ -1741,6 +1754,14 @@ class AmLyrics extends i$2 {
+         } catch (e) {
+           // eslint-disable-next-line no-console
+           console.error('Translation failed', e);
++          this.showTranslation = false;
++          this.dispatchEvent(new CustomEvent('lyrics-alternate-error', {
++            detail: {
++              kind: 'translation'
++            },
++            bubbles: true,
++            composed: true
++          }));
+         } finally {
+           this.updatingAlternates = false;
+           this.isLoading = false;
+@@ -8403,6 +8424,10 @@ __decorate([n({
+   attribute: 'translation-mode',
+   reflect: true
+ })], AmLyrics.prototype, "translationMode", void 0);
++__decorate([n({
++  type: String,
++  attribute: 'translation-language'
++})], AmLyrics.prototype, "translationLanguage", void 0);
+ __decorate([n({
+   type: String,
+   attribute: 'layout-preset',
+diff --git a/dist/src/react.js b/dist/src/react.js
+index 89d852256febace199de4aeb98c040b644aa6306..f7c5df7d42bb406e2cc268938f9cf5784b9f9bb1 100644
+--- a/dist/src/react.js
++++ b/dist/src/react.js
+@@ -819,8 +819,14 @@ class GoogleService {
+           // With batching/newlines, Google sometimes returns one large segment with newlines,
+           // or multiple segments. We need to reconstruct the full text first.
+           const fullTranslation = data?.[0]?.map(seg => seg?.[0]).join('') || '';
++          if (!fullTranslation.trim()) {
++            throw new Error('Empty translation response');
++          }
+           // Split by newline to get individual lines back
+           const lines = fullTranslation.split('\n');
++          if (lines.length < batch.length) {
++            throw new Error('Incomplete translation response');
++          }
+           // Edge case: Google might strip trailing newlines or add extra.
+           // If we sent N lines, we expect N lines back approx.
+           // However, empty lines in input were filtered out before sending.
+@@ -833,9 +839,6 @@ class GoogleService {
+             // Safe access
+             if (i < lines.length) {
+               translatedResults[originalIdx] = lines[i];
+-            } else {
+-              // Fallback if response is shorter
+-              translatedResults[originalIdx] = batch[i];
+             }
+           });
+           success = true;
+@@ -845,10 +848,7 @@ class GoogleService {
+             // eslint-disable-next-line no-await-in-loop
+             await GoogleService.delay(CONFIG.GOOGLE.RETRY_DELAY_MS * 2 ** (attempt - 1));
+           } else {
+-            // Fail: fill with original
+-            indices.forEach((originalIdx, i) => {
+-              translatedResults[originalIdx] = batch[i];
+-            });
++            throw e;
+           }
+         }
+       }
+@@ -942,10 +942,14 @@ class GoogleService {
+           try {
+             const romanizeUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=rm&q=${encodeURIComponent(text)}`;
+             const response = await GoogleService.fetchWithTimeout(romanizeUrl);
++            if (!response.ok) throw new Error(`Status ${response.status}`);
+             const data = await response.json();
+             // Response format is [[["...","...","...","romanization"]],...]
+             // or [null, ...] for English/Latin input where no romanization is needed
+             const romanized = data?.[0]?.[0]?.[3] || text;
++            if (romanized === text) {
++              throw new Error('Empty romanization response');
++            }
+             romanizedTexts.push(romanized);
+             success = true;
+           } catch (error) {
+@@ -961,7 +965,7 @@ class GoogleService {
+         if (!success) {
+           // eslint-disable-next-line no-console
+           console.error(`GoogleService: Failed to romanize text "${text}" after ${CONFIG.GOOGLE.MAX_RETRIES} attempts. Last error:`, lastError);
+-          romanizedTexts.push(text); // Fallback to original text
++          throw lastError ?? new Error('Romanization failed');
+         }
+       }
+     }
+@@ -1480,6 +1484,7 @@ let AmLyrics$1 = class AmLyrics extends i$2 {
+     this.focusStyle = 'default';
+     /** Translation presentation mode: inline subtitle or replacement. */
+     this.translationMode = 'subtitle';
++    this.translationLanguage = 'en';
+     /** Viewport/platform typographic preset matching iOS LyricsSpecs. */
+     this.layoutPreset = 'default';
+     /** Disable tap-to-seek interactions when true (iOS ignoreTaps). */
+@@ -1694,6 +1699,14 @@ let AmLyrics$1 = class AmLyrics extends i$2 {
+         } catch (e) {
+           // eslint-disable-next-line no-console
+           console.error('Romanization failed', e);
++          this.showRomanization = false;
++          this.dispatchEvent(new CustomEvent('lyrics-alternate-error', {
++            detail: {
++              kind: 'romanization'
++            },
++            bubbles: true,
++            composed: true
++          }));
+         } finally {
+           this.updatingAlternates = false;
+           this.isLoading = false;
+@@ -1729,7 +1742,7 @@ let AmLyrics$1 = class AmLyrics extends i$2 {
+             this.isLoading = false;
+             return;
+           }
+-          const result = await GoogleService.translate(textToTranslate, 'en');
++          const result = await GoogleService.translate(textToTranslate, this.translationLanguage);
+           const translations = Array.isArray(result) ? result : [result];
+           const newLyrics = this.lyrics.map((line, index) => {
+             if (line.translation) return line;
+@@ -1744,6 +1757,14 @@ let AmLyrics$1 = class AmLyrics extends i$2 {
+         } catch (e) {
+           // eslint-disable-next-line no-console
+           console.error('Translation failed', e);
++          this.showTranslation = false;
++          this.dispatchEvent(new CustomEvent('lyrics-alternate-error', {
++            detail: {
++              kind: 'translation'
++            },
++            bubbles: true,
++            composed: true
++          }));
+         } finally {
+           this.updatingAlternates = false;
+           this.isLoading = false;
+@@ -8406,6 +8427,10 @@ __decorate([n({
+   attribute: 'translation-mode',
+   reflect: true
+ })], AmLyrics$1.prototype, "translationMode", void 0);
++__decorate([n({
++  type: String,
++  attribute: 'translation-language'
++})], AmLyrics$1.prototype, "translationLanguage", void 0);
+ __decorate([n({
+   type: String,
+   attribute: 'layout-preset',
+diff --git a/src/AmLyrics.ts b/src/AmLyrics.ts
+index 165d25e83cfa19e03e252ddf6e844e0e40ac1093..d5065adb21cc07d1f72baa582a3c4944a913e48f 100644
+--- a/src/AmLyrics.ts
++++ b/src/AmLyrics.ts
+@@ -271,6 +271,9 @@ export class AmLyrics extends LitElement {
+   @property({ type: String, attribute: 'translation-mode', reflect: true })
+   translationMode: 'subtitle' | 'replace' = 'subtitle';
+ 
++  @property({ type: String, attribute: 'translation-language' })
++  translationLanguage = 'en';
++
+   /** Viewport/platform typographic preset matching iOS LyricsSpecs. */
+   @property({ type: String, attribute: 'layout-preset', reflect: true })
+   layoutPreset: 'default' | 'ipad' | 'vision' | 'tv' = 'default';
+@@ -453,6 +456,14 @@ export class AmLyrics extends LitElement {
+         } catch (e) {
+           // eslint-disable-next-line no-console
+           console.error('Romanization failed', e);
++          this.showRomanization = false;
++          this.dispatchEvent(
++            new CustomEvent('lyrics-alternate-error', {
++              detail: { kind: 'romanization' },
++              bubbles: true,
++              composed: true,
++            }),
++          );
+         } finally {
+           this.updatingAlternates = false;
+           this.isLoading = false;
+@@ -492,7 +503,10 @@ export class AmLyrics extends LitElement {
+             return;
+           }
+ 
+-          const result = await GoogleService.translate(textToTranslate, 'en');
++          const result = await GoogleService.translate(
++            textToTranslate,
++            this.translationLanguage,
++          );
+           const translations = Array.isArray(result) ? result : [result];
+ 
+           const newLyrics = this.lyrics.map((line, index) => {
+@@ -509,6 +523,14 @@ export class AmLyrics extends LitElement {
+         } catch (e) {
+           // eslint-disable-next-line no-console
+           console.error('Translation failed', e);
++          this.showTranslation = false;
++          this.dispatchEvent(
++            new CustomEvent('lyrics-alternate-error', {
++              detail: { kind: 'translation' },
++              bubbles: true,
++              composed: true,
++            }),
++          );
+         } finally {
+           this.updatingAlternates = false;
+           this.isLoading = false;
+diff --git a/src/GoogleService.ts b/src/GoogleService.ts
+index cccdf7a56f75812e6192809a9b59a3087c51d5de..76fda40ef535ec5777a019846387e5f6bb1a0416 100644
+--- a/src/GoogleService.ts
++++ b/src/GoogleService.ts
+@@ -107,9 +107,17 @@ export class GoogleService {
+           const fullTranslation =
+             data?.[0]?.map((seg: any) => seg?.[0]).join('') || '';
+ 
++          if (!fullTranslation.trim()) {
++            throw new Error('Empty translation response');
++          }
++
+           // Split by newline to get individual lines back
+           const lines = fullTranslation.split('\n');
+ 
++          if (lines.length < batch.length) {
++            throw new Error('Incomplete translation response');
++          }
++
+           // Edge case: Google might strip trailing newlines or add extra.
+           // If we sent N lines, we expect N lines back approx.
+           // However, empty lines in input were filtered out before sending.
+@@ -125,9 +133,6 @@ export class GoogleService {
+             // Safe access
+             if (i < lines.length) {
+               translatedResults[originalIdx] = lines[i];
+-            } else {
+-              // Fallback if response is shorter
+-              translatedResults[originalIdx] = batch[i];
+             }
+           });
+ 
+@@ -140,10 +145,7 @@ export class GoogleService {
+               CONFIG.GOOGLE.RETRY_DELAY_MS * 2 ** (attempt - 1),
+             );
+           } else {
+-            // Fail: fill with original
+-            indices.forEach((originalIdx, i) => {
+-              translatedResults[originalIdx] = batch[i];
+-            });
++            throw e;
+           }
+         }
+       }
+@@ -286,12 +288,17 @@ export class GoogleService {
+               text,
+             )}`;
+             const response = await GoogleService.fetchWithTimeout(romanizeUrl);
++            if (!response.ok) throw new Error(`Status ${response.status}`);
+             const data = await response.json();
+ 
+             // Response format is [[["...","...","...","romanization"]],...]
+             // or [null, ...] for English/Latin input where no romanization is needed
+             const romanized = data?.[0]?.[0]?.[3] || text;
+ 
++            if (romanized === text) {
++              throw new Error('Empty romanization response');
++            }
++
+             romanizedTexts.push(romanized);
+             success = true;
+           } catch (error) {
+@@ -318,7 +325,7 @@ export class GoogleService {
+             `GoogleService: Failed to romanize text "${text}" after ${CONFIG.GOOGLE.MAX_RETRIES} attempts. Last error:`,
+             lastError,
+           );
+-          romanizedTexts.push(text); // Fallback to original text
++          throw lastError ?? new Error('Romanization failed');
+         }
+       }
+     }

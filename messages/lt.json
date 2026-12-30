@@ -164,6 +164,8 @@
 	"playerLyrics": "Dainų žodžiai",
 	"playerLyricsLoading": "Įkeliami dainų žodžiai…",
 	"playerLyricsNotFound": "Lyrics not found",
+	"playerLyricsRomanizationError": "Dainų žodžių transliteruoti nepavyko. Spustelėkite dar kartą, kad bandytumėte iš naujo.",
+	"playerLyricsTranslationError": "Dainų žodžių išversti nepavyko. Spustelėkite dar kartą, kad bandytumėte iš naujo.",
 	"playerNextFrom": "Toliau iš: {name}",
 	"playerNextInQueue": "Toliau eilėje",
 	"playerNextUp": "Toliau",
@@ -302,5 +304,7 @@
 	"youtubePlaylistDownloadedPartially": "Atsisiųsta kūrinių: {count}, nepavyko: {failed}.",
 	"youtubePlaylistDownloading": "Atsisiunčiama {completed}/{total}",
 	"youtubePlaylistImportedDescription": "Importuota iš „YouTube Music“",
-	"youtubePlaylistNothingToDownload": "Šiame grojaraštyje nėra „YouTube“ kūrinių, kuriuos būtų galima atsisiųsti."
+	"youtubePlaylistNothingToDownload": "Šiame grojaraštyje nėra „YouTube“ kūrinių, kuriuos būtų galima atsisiųsti.",
+	"youtubePlaylistStoppedEarly": "Sustabdyta anksčiau; praleista kūrinių: {count}.",
+	"youtubeTrackDownload": "Atsisiųsti"
 }

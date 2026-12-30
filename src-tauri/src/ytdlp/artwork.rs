@@ -12,38 +12,64 @@ fn is_valid_album_artwork_url(artwork_url: &str) -> bool {
     let Some(host) = parsed.host_str().map(str::to_ascii_lowercase) else {
         return false;
     };
-    !(host == "ytimg.com"
+    if host == "ytimg.com"
         || host.ends_with(".ytimg.com")
         || host == "youtube.com"
         || host.ends_with(".youtube.com")
         || host == "googlevideo.com"
         || host.ends_with(".googlevideo.com")
-        // YouTube Music's high-resolution album/video thumbnails also use
-        // Googleusercontent and ggpht hosts, not only i.ytimg.com.
-        || host == "googleusercontent.com"
+    {
+        return false;
+    }
+
+    let is_google_image_host = host == "googleusercontent.com"
         || host.ends_with(".googleusercontent.com")
         || host == "ggpht.com"
-        || host.ends_with(".ggpht.com"))
+        || host.ends_with(".ggpht.com");
+    if !is_google_image_host {
+        return true;
+    }
+
+    let path = parsed.path().to_ascii_lowercase();
+    let query = format!(
+        "{}{}",
+        parsed.query().unwrap_or_default(),
+        parsed.fragment().unwrap_or_default()
+    )
+    .to_ascii_lowercase();
+    let path_and_query = format!("{path}{query}");
+    let has_avatar_size = path_and_query.split('=').any(|value| {
+        let value = value.strip_prefix('s').unwrap_or("");
+        let digits = value
+            .chars()
+            .take_while(|character| character.is_ascii_digit())
+            .count();
+        digits >= 2 && value[digits..].starts_with("-c")
+    });
+    let is_avatar_path = path.starts_with("/a/")
+        || path.starts_with("/a-/")
+        || path.starts_with("/ytc/")
+        || has_avatar_size;
+    !is_avatar_path
 }
 
-/// Embed a verified album-cover image without ever using the YouTube video frame.
-pub async fn embed_album_artwork(
-    ffmpeg_bin: &Path,
-    audio_path: &Path,
-    artwork_url: &str,
-    temp_dir: &Path,
-) -> Option<PathBuf> {
+pub struct TrackMetadata<'a> {
+    pub title: &'a str,
+    pub artist: &'a str,
+    pub album: &'a str,
+}
+
+async fn fetch_album_artwork(artwork_url: &str, temp_dir: &Path) -> Option<PathBuf> {
     if !is_valid_album_artwork_url(artwork_url) {
         return None;
     }
-    let parsed = reqwest::Url::parse(artwork_url).ok()?;
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .user_agent("Adi Music/0.1 album artwork")
         .build()
         .ok()?;
-    let response = client.get(parsed).send().await.ok()?;
+    let response = client.get(artwork_url).send().await.ok()?;
     if !response.status().is_success()
         || response.content_length().is_some_and(|length| length > 12 * 1024 * 1024)
     {
@@ -54,42 +80,133 @@ pub async fn embed_album_artwork(
         return None;
     }
 
-    let cover_path = temp_dir.join("album-cover-image");
-    tokio::fs::write(&cover_path, &image).await.ok()?;
+    let path = temp_dir.join("album-cover-image");
+    tokio::fs::write(&path, &image).await.ok()?;
+    Some(path)
+}
 
-    let extension = audio_path.extension()?.to_str()?;
-    let output_path = temp_dir.join(format!("track-with-artwork.{extension}"));
+async fn run_metadata_ffmpeg(
+    ffmpeg_bin: &Path,
+    audio_path: &Path,
+    artwork_path: Option<&Path>,
+    output_path: &Path,
+    metadata: Option<&TrackMetadata<'_>>,
+) -> bool {
     let mut ffmpeg = command(ffmpeg_bin);
-    ffmpeg.args([
-        "-hide_banner",
-        "-loglevel", "error",
-        "-i",
-    ]).arg(audio_path).args([
-        "-i",
-    ]).arg(&cover_path).args([
-        "-map", "0:a:0",
-        "-map", "1:v:0",
-        "-map_metadata", "0",
-        "-c:a", "copy",
-        "-c:v", "mjpeg",
-        "-disposition:v:0", "attached_pic",
-        "-metadata:s:v:0", "title=Album cover",
-        "-metadata:s:v:0", "comment=Cover (front)",
-        "-y",
-    ]).arg(&output_path);
+    ffmpeg
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(audio_path);
+    if let Some(artwork_path) = artwork_path {
+        ffmpeg.args(["-i"]).arg(artwork_path);
+    }
+    ffmpeg.args(["-map", "0:a:0", "-map_metadata", "0", "-c:a", "copy"]);
+    if let Some(metadata) = metadata {
+        ffmpeg
+            .arg("-metadata")
+            .arg(format!("title={}", metadata.title))
+            .arg("-metadata")
+            .arg(format!("artist={}", metadata.artist))
+            .arg("-metadata")
+            .arg(format!("album={}", metadata.album));
+    }
+    if artwork_path.is_some() {
+        ffmpeg.args([
+            "-map",
+            "1:v:0",
+            "-c:v",
+            "mjpeg",
+            "-disposition:v:0",
+            "attached_pic",
+            "-metadata:s:v:0",
+            "title=Album cover",
+            "-metadata:s:v:0",
+            "comment=Cover (front)",
+        ]);
+    }
+    let output = ffmpeg.arg("-y").arg(output_path);
 
-    let output = tokio::time::timeout(std::time::Duration::from_secs(30), ffmpeg.output())
+    let output = tokio::time::timeout(std::time::Duration::from_secs(30), output.output())
         .await
-        .ok()?
-        .ok()?;
-    if output.status.success() {
-        let metadata = tokio::fs::metadata(&output_path).await.ok()?;
-        if metadata.len() > 0 {
-            return Some(output_path);
+        .ok()
+        .and_then(|result| result.ok());
+    output.is_some_and(|output| output.status.success())
+}
+
+/// Embed title, artist, album and a verified album cover when ffmpeg supports them.
+pub async fn embed_track_metadata(
+    ffmpeg_bin: &Path,
+    audio_path: &Path,
+    artwork_url: Option<&str>,
+    metadata: &TrackMetadata<'_>,
+    temp_dir: &Path,
+) -> Option<PathBuf> {
+    let extension = audio_path.extension()?.to_str()?;
+    let output_path = temp_dir.join(format!("track-with-metadata.{extension}"));
+
+    let artwork_path = if let Some(url) = artwork_url {
+        fetch_album_artwork(url, temp_dir).await
+    } else {
+        None
+    };
+
+    let with_artwork = artwork_path.as_deref();
+    let embedded = run_metadata_ffmpeg(
+        ffmpeg_bin,
+        audio_path,
+        with_artwork,
+        &output_path,
+        Some(metadata),
+    )
+    .await;
+    if !embedded {
+        let _ = tokio::fs::remove_file(&output_path).await;
+        if with_artwork.is_none() {
+            return None;
+        }
+        let tagged_without_artwork = run_metadata_ffmpeg(
+            ffmpeg_bin,
+            audio_path,
+            None,
+            &output_path,
+            Some(metadata),
+        )
+        .await;
+        if !tagged_without_artwork {
+            return None;
         }
     }
-    let _ = tokio::fs::remove_file(&output_path).await;
+
+    let file_metadata = tokio::fs::metadata(&output_path).await.ok()?;
+    if file_metadata.len() > 0 {
+        return Some(output_path);
+    }
     None
+}
+
+/// Embed a verified album-cover image without ever using the YouTube video frame.
+pub async fn embed_album_artwork(
+    ffmpeg_bin: &Path,
+    audio_path: &Path,
+    artwork_url: &str,
+    temp_dir: &Path,
+) -> Option<PathBuf> {
+    let cover_path = fetch_album_artwork(artwork_url, temp_dir).await?;
+    let extension = audio_path.extension()?.to_str()?;
+    let output_path = temp_dir.join(format!("track-with-artwork.{extension}"));
+    let embedded = run_metadata_ffmpeg(
+        ffmpeg_bin,
+        audio_path,
+        Some(&cover_path),
+        &output_path,
+        None,
+    )
+    .await;
+    if !embedded {
+        let _ = tokio::fs::remove_file(&output_path).await;
+        return None;
+    }
+    let metadata = tokio::fs::metadata(&output_path).await.ok()?;
+    (metadata.len() > 0).then_some(output_path)
 }
 
 #[cfg(test)]
@@ -100,11 +217,22 @@ mod tests {
     fn rejects_video_frames_as_album_artwork() {
         assert!(is_valid_album_artwork_url("https://is1-ssl.mzstatic.com/image.jpg"));
         assert!(is_valid_album_artwork_url("https://cdn.example.com/cover.webp"));
+        assert!(is_valid_album_artwork_url(
+            "https://lh3.googleusercontent.com/album-cover=w544-h544-l90-rj"
+        ));
+        assert!(is_valid_album_artwork_url(
+            "https://yt3.ggpht.com/album-cover=w544-h544-l90-rj"
+        ));
         assert!(!is_valid_album_artwork_url("http://cdn.example.com/cover.jpg"));
         assert!(!is_valid_album_artwork_url("https://i.ytimg.com/vi/example/hqdefault.jpg"));
         assert!(!is_valid_album_artwork_url("https://music.youtube.com/cover.jpg"));
-        assert!(!is_valid_album_artwork_url("https://lh3.googleusercontent.com/yt-thumbnail.jpg"));
-        assert!(!is_valid_album_artwork_url("https://yt3.ggpht.com/yt-thumbnail.jpg"));
+        assert!(!is_valid_album_artwork_url(
+            "http://lh3.googleusercontent.com/album-cover=w544-h544-l90-rj"
+        ));
+        assert!(!is_valid_album_artwork_url("https://lh3.googleusercontent.com/a-/avatar=w96"));
+        assert!(!is_valid_album_artwork_url(
+            "https://yt3.ggpht.com/ytc/avatar=s88-c-k-c0x00ffffff-no-rj"
+        ));
         assert!(!is_valid_album_artwork_url("file:///tmp/cover.jpg"));
         assert!(!is_valid_album_artwork_url("not a url"));
     }

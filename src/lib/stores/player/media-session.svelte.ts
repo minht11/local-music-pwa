@@ -1,6 +1,6 @@
 import { publishYouTubeMetadata, usesWebKitNowPlaying } from '#lib/audio/youtube-now-playing.ts'
 import type { Track } from '#lib/db/entities.ts'
-import { isYouTubeImageUrl } from '#lib/helpers/utils/youtube-image.ts'
+import { isRejectedYouTubeArtworkUrl } from '#lib/helpers/utils/youtube-image.ts'
 import { isMetadataOnlyTrack } from '#lib/library/discovery-tracks.ts'
 import { formatArtists, formatNameOrUnknown } from '#lib/library/format.ts'
 import { isDesktopApp } from '#lib/platform/desktop.ts'
@@ -41,7 +41,16 @@ interface PlayerImpl {
 const getCoverUrl = (player: PlayerImpl, track: MediaSessionTrack): string | undefined => {
 	const url = player.artworkSrc || track.artworkUrl
 
-	return url && !isYouTubeImageUrl(url) ? url : undefined
+	return url && !isRejectedYouTubeArtworkUrl(url) ? url : undefined
+}
+
+export const getWebKitCoverUrl = (
+	artworkSrc: string | undefined,
+	artworkUrl: string | undefined,
+): string | undefined => {
+	const source = artworkSrc?.startsWith('blob:') ? artworkUrl : artworkSrc || artworkUrl
+
+	return source && !isRejectedYouTubeArtworkUrl(source) ? source : undefined
 }
 
 export class MediaSessionController {
@@ -189,7 +198,8 @@ export class MediaSessionController {
 
 			const coverUrl = getCoverUrl(player, track)
 			if (usesWebKitNowPlaying() && isYouTubeStream(track)) {
-				const artwork = coverUrl?.startsWith('https://') ? coverUrl : undefined
+				const webKitCoverUrl = getWebKitCoverUrl(player.artworkSrc, track.artworkUrl)
+				const artwork = webKitCoverUrl?.startsWith('https://') ? webKitCoverUrl : undefined
 				untrack(() => {
 					publishYouTubeMetadata({
 						title: track.name,

@@ -164,6 +164,8 @@
 	"playerLyrics": "Lyrics",
 	"playerLyricsLoading": "Loading lyrics…",
 	"playerLyricsNotFound": "Lyrics not found",
+	"playerLyricsRomanizationError": "Lyrics romanization failed. Click again to retry.",
+	"playerLyricsTranslationError": "Lyrics translation failed. Click again to retry.",
 	"playerNextFrom": "Next from: {name}",
 	"playerNextInQueue": "Next in queue",
 	"playerNextUp": "Next up",
@@ -302,5 +304,7 @@
 	"youtubePlaylistDownloadedPartially": "Downloaded {count} tracks, {failed} failed.",
 	"youtubePlaylistDownloading": "Downloading {completed}/{total}",
 	"youtubePlaylistImportedDescription": "Imported from YouTube Music",
-	"youtubePlaylistNothingToDownload": "This playlist has no YouTube tracks to download."
+	"youtubePlaylistNothingToDownload": "This playlist has no YouTube tracks to download.",
+	"youtubePlaylistStoppedEarly": "Stopped early; skipped {count} tracks.",
+	"youtubeTrackDownload": "Download"
 }

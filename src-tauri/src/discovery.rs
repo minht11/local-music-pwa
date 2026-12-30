@@ -2,7 +2,7 @@
 
 use reqwest::header::{CONTENT_RANGE, ORIGIN, RANGE, REFERER, USER_AGENT};
 use reqwest::StatusCode;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tauri::ipc::Response;
 
@@ -13,6 +13,28 @@ use crate::{http, itunes, ytdlp};
 const TOO_LARGE: &str = "This track is too large to store in the offline library.";
 const RANGE_BYTES: usize = 8 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InnerTubeDownloadMetadata {
+    title: String,
+    artist: String,
+    album: String,
+    artwork_url: Option<String>,
+}
+
+fn audio_extension(mime_type: &str) -> &'static str {
+    let mime_type = mime_type.to_ascii_lowercase();
+    if mime_type.contains("webm") {
+        "webm"
+    } else if mime_type.contains("opus") {
+        "opus"
+    } else if mime_type.contains("mpeg") {
+        "mp3"
+    } else {
+        "m4a"
+    }
+}
 
 #[tauri::command]
 pub async fn innertube_search(query: String) -> Result<Vec<MusicItem>, String> {
@@ -179,7 +201,10 @@ async fn fetch_in_ranges(url: &str, user_agent: Option<&str>) -> Result<Vec<u8>,
 }
 
 #[tauri::command]
-pub async fn download_track_bytes(video_id: String) -> Result<Response, String> {
+pub async fn download_track_bytes(
+    video_id: String,
+    metadata: InnerTubeDownloadMetadata,
+) -> Result<Response, String> {
     let mut player = innertube::player(&video_id).await?;
     let stream_url = player.audio_url.clone().ok_or_else(|| {
         "YouTube Music did not provide a directly accessible audio stream for this track.".to_string()
@@ -190,7 +215,7 @@ pub async fn download_track_bytes(video_id: String) -> Result<Response, String> 
     )
     .await
     .map_err(|_| "The audio download timed out.".to_string())?;
-    let audio = match first_attempt {
+    let mut audio = match first_attempt {
         Ok(audio) => audio,
         Err(error) if error.contains("HTTP 403") => {
             // A signed URL can be rejected even when it came from the Android
@@ -211,10 +236,69 @@ pub async fn download_track_bytes(video_id: String) -> Result<Response, String> 
     if audio.is_empty() {
         return Err("The audio source returned an empty file.".into());
     }
+    let mut mime_type = player.mime_type.unwrap_or_else(|| "audio/mp4".to_string());
+    let mut extension = audio_extension(&mime_type).to_string();
+    if let Some(ffmpeg_bin) = ytdlp::find_binary("ffmpeg") {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "adi-music-stream-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        if let Err(error) = tokio::fs::create_dir_all(&temp_dir).await {
+            eprintln!("Could not prepare metadata embedding: {error}");
+        } else {
+            let audio_path = temp_dir.join(format!("track.{extension}"));
+            if let Err(error) = tokio::fs::write(&audio_path, &audio).await {
+                eprintln!("Could not stage audio for metadata embedding: {error}");
+            } else {
+                let track_metadata = ytdlp::TrackMetadata {
+                    title: &metadata.title,
+                    artist: &metadata.artist,
+                    album: &metadata.album,
+                };
+                let embedded_path = ytdlp::embed_track_metadata(
+                    &ffmpeg_bin,
+                    &audio_path,
+                    metadata.artwork_url.as_deref(),
+                    &track_metadata,
+                    &temp_dir,
+                )
+                .await;
+                if let Some(embedded_path) = embedded_path {
+                    match tokio::fs::read(&embedded_path).await {
+                        Ok(embedded_audio) if !embedded_audio.is_empty() => {
+                            audio = embedded_audio;
+                            extension = audio_extension(&mime_type).to_string();
+                            mime_type = match extension.as_str() {
+                                "webm" => "audio/webm".to_string(),
+                                "opus" => "audio/opus".to_string(),
+                                "mp3" => "audio/mpeg".to_string(),
+                                _ => "audio/mp4".to_string(),
+                            };
+                        }
+                        Ok(_) => eprintln!("Metadata embedding produced an empty audio file."),
+                        Err(error) => eprintln!("Could not read tagged audio: {error}"),
+                    }
+                } else {
+                    eprintln!("ffmpeg could not embed metadata in this audio format.");
+                }
+            }
+            let _ = tokio::fs::remove_dir_all(&temp_dir).await;
+        }
+    } else {
+        eprintln!("ffmpeg was not found; returning the audio without embedded metadata.");
+    }
+
+    if audio.len() > MAX_AUDIO_BYTES {
+        return Err(TOO_LARGE.into());
+    }
     let info = AudioInfo {
         duration_seconds: player.duration_seconds,
-        mime_type: player.mime_type.unwrap_or_else(|| "audio/mp4".to_string()),
-        extension: None,
+        mime_type,
+        extension: Some(extension),
         saved_path: None,
     };
     encode_audio(&info, &audio).map(Response::new)
@@ -229,6 +313,14 @@ mod tests {
         assert_eq!(parse_total_size("bytes 0-99/1234"), Some(1234));
         assert_eq!(parse_total_size("bytes 0-99/*"), None);
         assert_eq!(parse_total_size("invalid"), None);
+    }
+
+    #[test]
+    fn selects_audio_extensions_from_the_mime_type() {
+        assert_eq!(audio_extension("audio/webm; codecs=opus"), "webm");
+        assert_eq!(audio_extension("audio/opus"), "opus");
+        assert_eq!(audio_extension("audio/mpeg"), "mp3");
+        assert_eq!(audio_extension("audio/mp4"), "m4a");
     }
 
     #[test]

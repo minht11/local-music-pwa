@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDatabase } from '#lib/db/database.ts'
-import type { Playlist } from '#lib/db/entities.ts'
+import type { Playlist, Track } from '#lib/db/entities.ts'
 import { clearDatabaseStores } from '#lib/db/test-helpers.ts'
 import { downloadSong } from '#lib/discovery/download.ts'
 import { getInnerTubePlaylist, type InnerTubeSong } from '#lib/discovery/innertube.ts'
@@ -10,6 +10,7 @@ import {
 	importYouTubeMusicPlaylist,
 	isYouTubeMusicPlaylist,
 	parseYouTubeMusicPlaylistId,
+	playlistContainsYouTubeTracks,
 } from '#lib/discovery/playlist-import.ts'
 import * as playlistActions from '#lib/library/playlists-actions.ts'
 
@@ -128,7 +129,7 @@ describe('playlist import', () => {
 		const { playlistId } = await importYouTubeMusicPlaylist(PLAYLIST_ID)
 		vi.mocked(downloadSong).mockImplementation(({ videoId }) => {
 			if (videoId === 'video-2') {
-				return Promise.reject(new Error('blocked'))
+				return Promise.reject(new Error('This video is unavailable.'))
 			}
 
 			return Promise.resolve({ trackId: 1, alreadyDownloaded: videoId === 'video-3' })
@@ -140,22 +141,128 @@ describe('playlist import', () => {
 			downloaded: 1,
 			alreadyDownloaded: 1,
 			failed: 1,
-			failureReason: 'blocked',
+			skipped: 0,
+			failures: [{ title: 'Title video-2', reason: 'This video is unavailable.' }],
 		})
 		expect(onProgress).toHaveBeenLastCalledWith(3, 3)
 	})
 
-	it('stops asking YouTube once every download fails', async () => {
+	it('shows downloads for user-created playlists containing YouTube tracks and skips local files', async () => {
+		mockSource('video-1', 'video-2')
+		const { playlistId } = await importYouTubeMusicPlaylist(PLAYLIST_ID)
+		const db = await getDatabase()
+		const playlist = await db.get('playlists', playlistId)
+		const entries = await db.getAllFromIndex('playlistEntries', 'playlistId', playlistId)
+		const firstEntry = entries[0]
+		if (!(playlist && firstEntry)) {
+			throw new Error('Expected the imported playlist and track to exist.')
+		}
+		const sourceTrack = await db.get('tracks', firstEntry.trackId)
+		if (!sourceTrack) {
+			throw new Error('Expected the imported track to exist.')
+		}
+
+		await db.put('playlists', { ...playlist, description: 'Mine', source: undefined })
+		const localTrackId = await db.add('tracks', {
+			id: 1000,
+			uuid: 'local:track',
+			name: 'Local song',
+			album: sourceTrack.album,
+			artists: sourceTrack.artists,
+			year: sourceTrack.year,
+			duration: sourceTrack.duration,
+			genre: sourceTrack.genre,
+			trackNo: 0,
+			trackOf: 0,
+			discNo: 0,
+			discOf: 0,
+			file: {} as Track['file'],
+			scannedAt: 0,
+			fileName: 'local.m4a',
+			directory: 1,
+		})
+		await db.add('playlistEntries', {
+			id: 1000,
+			playlistId,
+			trackId: localTrackId,
+			addedAt: Date.now(),
+		})
+		vi.mocked(downloadSong).mockResolvedValue({ trackId: 1, alreadyDownloaded: false })
+
+		const userPlaylist = await db.get('playlists', playlistId)
+		if (!userPlaylist) {
+			throw new Error('Expected the user-created playlist to exist.')
+		}
+		expect(isYouTubeMusicPlaylist(userPlaylist)).toBe(false)
+		expect(await playlistContainsYouTubeTracks(playlistId)).toBe(true)
+		expect(await downloadYouTubeMusicPlaylistOffline(playlistId)).toMatchObject({
+			total: 2,
+			downloaded: 2,
+			failed: 0,
+		})
+		expect(vi.mocked(downloadSong).mock.calls.map(([song]) => song.videoId)).toEqual([
+			'video-1',
+			'video-2',
+		])
+	})
+
+	it('continues past three unavailable videos and reports each failure', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {})
+		const videoIds = Array.from({ length: 5 }, (_, index) => `video-${index}`)
+		mockSource(...videoIds)
+		const { playlistId } = await importYouTubeMusicPlaylist(PLAYLIST_ID)
+		vi.mocked(downloadSong).mockImplementation(({ videoId }) => {
+			if (videoId === 'video-0' || videoId === 'video-1' || videoId === 'video-2') {
+				return Promise.reject(
+					new Error('This track is no longer available on YouTube Music.'),
+				)
+			}
+
+			return Promise.resolve({ trackId: 1, alreadyDownloaded: false })
+		})
+
+		const result = await downloadYouTubeMusicPlaylistOffline(playlistId)
+
+		expect(result).toMatchObject({
+			total: 5,
+			downloaded: 2,
+			failed: 3,
+			skipped: 0,
+			failures: [
+				{
+					title: 'Title video-0',
+					reason: 'This track is no longer available on YouTube Music.',
+				},
+				{
+					title: 'Title video-1',
+					reason: 'This track is no longer available on YouTube Music.',
+				},
+				{
+					title: 'Title video-2',
+					reason: 'This track is no longer available on YouTube Music.',
+				},
+			],
+		})
+		expect(vi.mocked(downloadSong).mock.calls).toHaveLength(5)
+	})
+
+	it('stops early for network failures and reports the skipped tracks', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {})
 		const videoIds = Array.from({ length: 10 }, (_, index) => `video-${index}`)
 		mockSource(...videoIds)
 		const { playlistId } = await importYouTubeMusicPlaylist(PLAYLIST_ID)
-		vi.mocked(downloadSong).mockRejectedValue(new Error('blocked'))
+		vi.mocked(downloadSong).mockRejectedValue(
+			new Error('Audio download failed: connection refused'),
+		)
 
 		const result = await downloadYouTubeMusicPlaylistOffline(playlistId)
 
-		expect(result).toEqual(expect.objectContaining({ downloaded: 0, failed: 10 }))
-		// Two workers run at once, so one more can be under way when the limit is reached.
-		expect(vi.mocked(downloadSong).mock.calls.length).toBeLessThanOrEqual(4)
+		expect(result).toMatchObject({
+			total: 10,
+			failed: 2,
+			skipped: 8,
+			stopReason: 'Audio download failed: connection refused',
+		})
+		expect(vi.mocked(downloadSong).mock.calls).toHaveLength(2)
 	})
 })
