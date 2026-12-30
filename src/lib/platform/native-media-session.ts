@@ -1,4 +1,5 @@
 import { invokeDesktop, isDesktopApp, listenDesktop } from './desktop.ts'
+import { blobToBase64, canDecodeImage } from './image.ts'
 
 interface NativeMediaPayload {
 	title: string
@@ -14,27 +15,35 @@ export interface NativeMediaAction {
 	seconds?: number
 }
 
-interface ArtworkData {
-	data: string
-	mimeType: string
-}
+/** The bytes of a decoded cover, or a url only the desktop side is able to load. */
+type Artwork = { data: string } | { url: string }
 
 type NativeOperation =
 	| { command: 'native_media_clear'; args: { generation: number } }
 	| {
 			command: 'native_media_update'
 			payload: Record<string, unknown>
-			artwork: ArtworkData | undefined
+			artwork: Artwork | undefined
 	  }
 
 const MAX_ARTWORK_BYTES = 12 * 1024 * 1024
 const MAX_CACHED_ARTWORKS = 100
-const BASE64_CHUNK_SIZE = 32_768
 
-let lastArtwork: { source: string; artwork: ArtworkData } | undefined
 // Position updates can temporarily arrive without an artwork source,
 // they must not erase the cover already resolved for the same track.
-const artworkByTrack = new Map<string, ArtworkData>()
+const artworkByTrack = new Map<string, Artwork>()
+const loadedArtwork = new Map<string, Artwork | undefined>()
+const pendingArtwork = new Set<string>()
+
+interface NativeMediaUpdate {
+	payload: NativeMediaPayload
+	artworkSource: string | undefined
+	trackKey: string
+}
+
+/** What is playing now, published again once its cover has loaded. */
+let latestUpdate: NativeMediaUpdate | undefined
+let isCleared = false
 /** The desktop side ignores older generations and outlives a page reload. */
 let updateGeneration = Date.now()
 
@@ -42,7 +51,7 @@ let pendingOperation: NativeOperation | null = null
 let flushPromise: Promise<void> | null = null
 
 /** The cover the desktop side already has, updates every second must not send it again. */
-let deliveredArtwork: ArtworkData | undefined
+let deliveredArtwork: Artwork | undefined
 
 const sendOperation = async (operation: NativeOperation): Promise<void> => {
 	if (operation.command === 'native_media_clear') {
@@ -52,13 +61,14 @@ const sendOperation = async (operation: NativeOperation): Promise<void> => {
 
 	const { artwork } = operation
 	const isDelivered = artwork !== undefined && artwork === deliveredArtwork
+	const undelivered = isDelivered ? undefined : artwork
 	deliveredArtwork = undefined
 	await invokeDesktop(operation.command, {
 		payload: {
 			...operation.payload,
 			keepArtwork: isDelivered,
-			artworkData: isDelivered ? undefined : artwork?.data,
-			artworkMimeType: isDelivered ? undefined : artwork?.mimeType,
+			artworkData: undelivered && 'data' in undelivered ? undelivered.data : undefined,
+			artworkUrl: undelivered && 'url' in undelivered ? undelivered.url : undefined,
 		},
 	})
 	deliveredArtwork = artwork
@@ -91,61 +101,73 @@ const enqueueOperation = (operation: NativeOperation): Promise<void> => {
 	return flushPromise
 }
 
-const blobToBase64 = async (blob: Blob): Promise<string> => {
-	const bytes = new Uint8Array(await blob.arrayBuffer())
-	let binary = ''
-	for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_SIZE) {
-		binary += String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK_SIZE))
-	}
-
-	return btoa(binary)
-}
-
-const fetchArtwork = async (source: string): Promise<ArtworkData | undefined> => {
+const loadArtwork = async (source: string): Promise<Artwork | undefined> => {
 	try {
 		const response = await fetch(source)
-		if (!response.ok) {
-			return undefined
-		}
+		if (response.ok) {
+			const blob = await response.blob()
+			const isUsable = blob.size > 0 && blob.size <= MAX_ARTWORK_BYTES
 
-		const blob = await response.blob()
-		if (blob.size === 0 || blob.size > MAX_ARTWORK_BYTES) {
-			return undefined
+			return isUsable && (await canDecodeImage(source))
+				? { data: await blobToBase64(blob) }
+				: undefined
 		}
-
-		return { data: await blobToBase64(blob), mimeType: blob.type || 'image/jpeg' }
 	} catch {
-		// Playback metadata must still update if artwork cannot be read.
-		return undefined
+		// Hosts that do not allow cross-origin requests can still be read natively.
+		if (source.startsWith('https://') && (await canDecodeImage(source))) {
+			return { url: source }
+		}
 	}
+
+	return undefined
 }
 
-const rememberArtwork = (trackKey: string, artwork: ArtworkData): void => {
-	artworkByTrack.set(trackKey, artwork)
-	if (artworkByTrack.size > MAX_CACHED_ARTWORKS) {
-		const [oldestKey] = artworkByTrack.keys()
+const remember = <T>(cache: Map<string, T>, key: string, value: T): void => {
+	cache.delete(key)
+	cache.set(key, value)
+	if (cache.size > MAX_CACHED_ARTWORKS) {
+		const [oldestKey] = cache.keys()
 		if (oldestKey !== undefined) {
-			artworkByTrack.delete(oldestKey)
+			cache.delete(oldestKey)
 		}
 	}
 }
 
-const resolveArtwork = async (
-	trackKey: string,
-	source: string | undefined,
-): Promise<ArtworkData | undefined> => {
-	if (source) {
-		const artwork =
-			lastArtwork?.source === source ? lastArtwork.artwork : await fetchArtwork(source)
-		if (artwork) {
-			lastArtwork = { source, artwork }
-			rememberArtwork(trackKey, artwork)
-		}
+const publishLatest = async (): Promise<void> => {
+	if (!latestUpdate) {
+		return
 	}
 
-	return artworkByTrack.get(trackKey)
+	const { payload, artworkSource, trackKey } = latestUpdate
+	const loaded = artworkSource ? loadedArtwork.get(artworkSource) : undefined
+	if (loaded) {
+		remember(artworkByTrack, trackKey, loaded)
+	}
+
+	isCleared = false
+	updateGeneration += 1
+	await enqueueOperation({
+		command: 'native_media_update',
+		payload: { ...payload, generation: updateGeneration },
+		artwork: artworkByTrack.get(trackKey),
+	})
 }
 
+const ensureArtwork = async (source: string): Promise<void> => {
+	if (loadedArtwork.has(source) || pendingArtwork.has(source)) {
+		return
+	}
+
+	pendingArtwork.add(source)
+	const artwork = await loadArtwork(source)
+	pendingArtwork.delete(source)
+	remember(loadedArtwork, source, artwork)
+	if (artwork && latestUpdate?.artworkSource === source) {
+		await publishLatest()
+	}
+}
+
+/** Publishes the track right away and its cover as soon as that has loaded. */
 export const updateNativeMediaSession = async (
 	payload: NativeMediaPayload,
 	artworkSource: string | undefined,
@@ -155,31 +177,31 @@ export const updateNativeMediaSession = async (
 		return
 	}
 
-	updateGeneration += 1
-	const generation = updateGeneration
-	const artwork = await resolveArtwork(trackKey, artworkSource)
-	if (generation !== updateGeneration) {
-		return
+	const isNewTrack = latestUpdate?.trackKey !== trackKey
+	if (isNewTrack && artworkSource && !loadedArtwork.get(artworkSource)) {
+		// A cover that failed before gets another chance.
+		loadedArtwork.delete(artworkSource)
 	}
-
-	await enqueueOperation({
-		command: 'native_media_update',
-		payload: {
-			...payload,
-			generation,
-			artworkUrl: artworkSource?.startsWith('https://') ? artworkSource : undefined,
-		},
-		artwork,
-	})
+	latestUpdate = { payload, artworkSource, trackKey }
+	await Promise.all([publishLatest(), artworkSource ? ensureArtwork(artworkSource) : undefined])
 }
 
 export const clearNativeMediaSession = async (): Promise<void> => {
+	latestUpdate = undefined
+	if (isCleared || !isDesktopApp()) {
+		return
+	}
+
+	isCleared = true
 	updateGeneration += 1
-	if (isDesktopApp()) {
+	try {
 		await enqueueOperation({
 			command: 'native_media_clear',
 			args: { generation: updateGeneration },
 		})
+	} catch (error) {
+		isCleared = false
+		throw error
 	}
 }
 

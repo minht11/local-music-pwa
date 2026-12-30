@@ -7,6 +7,8 @@ use crate::http::{client, USER_AGENT};
 
 const HOME: &str = "https://music.youtube.com/";
 const API: &str = "https://music.youtube.com/youtubei/v1";
+/// Host of the clients that `post_as` speaks for.
+const YOUTUBE_ORIGIN: &str = "https://www.youtube.com";
 const CONFIG_LIFETIME: Duration = Duration::from_secs(6 * 60 * 60);
 /// Some requests are rejected for reasons a new config cannot fix, so a config this
 /// young is never replaced.
@@ -19,6 +21,21 @@ struct ClientConfig {
     key: String,
     version: String,
     visitor_data: Option<String>,
+}
+
+/// Identity of a YouTube app. YouTube signs stream URLs for the app that asked, so the
+/// request headers, the client context and the later download all have to agree.
+pub struct AppClient {
+    pub name: &'static str,
+    pub version: &'static str,
+    /// Number YouTube uses for this client in request headers.
+    pub id: &'static str,
+    pub user_agent: &'static str,
+    pub os_name: &'static str,
+    pub os_version: &'static str,
+    pub device_make: Option<&'static str>,
+    pub device_model: Option<&'static str>,
+    pub android_sdk_version: Option<u32>,
 }
 
 struct CachedConfig {
@@ -86,32 +103,24 @@ fn context(cfg: &ClientConfig) -> Value {
 
 async fn send(endpoint: &str, body: &Value, cfg: &ClientConfig) -> Result<Value, RequestError> {
     let mut body = body.clone();
-    if body.get("context").is_none() {
-        body["context"] = context(cfg);
-    }
+    body["context"] = context(cfg);
 
     let url = format!("{API}/{endpoint}?key={}&prettyPrint=false", cfg.key);
-    // Keep the request headers aligned with the client context. Android stream
-    // URLs are signed for the Android app identity, not the WEB_REMIX browser.
-    let client_name = body.pointer("/context/client/clientName").and_then(Value::as_str).unwrap_or("WEB_REMIX");
-    let (client_header, request_user_agent) = match client_name {
-        "ANDROID" => ("3", "com.google.youtube/20.10.38 (Linux; U; Android 11) gzip"),
-        _ => ("67", USER_AGENT),
-    };
-    let client_version = body.pointer("/context/client/clientVersion")
-        .and_then(Value::as_str)
-        .unwrap_or(&cfg.version);
-    let version = HeaderValue::from_str(client_version).map_err(|e| RequestError::Failed(e.to_string()))?;
+    let version = HeaderValue::from_str(&cfg.version).map_err(|e| RequestError::Failed(e.to_string()))?;
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert("x-goog-api-format-version", HeaderValue::from_static("1"));
     headers.insert(ACCEPT, HeaderValue::from_static("*/*"));
-    headers.insert(USER_AGENT_HEADER, HeaderValue::from_static(request_user_agent));
+    headers.insert(USER_AGENT_HEADER, HeaderValue::from_static(USER_AGENT));
     headers.insert("x-origin", HeaderValue::from_static("https://music.youtube.com"));
     headers.insert("referer", HeaderValue::from_static(HOME));
-    headers.insert("x-youtube-client-name", HeaderValue::from_static(client_header));
+    headers.insert("x-youtube-client-name", HeaderValue::from_static("67"));
     headers.insert("x-youtube-client-version", version);
-    let response = client().post(url).headers(headers).json(&body).send().await
+    execute(endpoint, client().post(url).headers(headers).json(&body)).await
+}
+
+async fn execute(endpoint: &str, request: reqwest::RequestBuilder) -> Result<Value, RequestError> {
+    let response = request.send().await
         .map_err(|e| RequestError::Failed(format!("InnerTube {endpoint} request failed: {e}")))?;
     let status = response.status();
     let value = response.json::<Value>().await;
@@ -123,7 +132,53 @@ async fn send(endpoint: &str, body: &Value, cfg: &ClientConfig) -> Result<Value,
     value.map_err(|e| RequestError::Failed(format!("InnerTube returned invalid JSON: {e}")))
 }
 
-/// Sends a request as the YouTube Music web client, unless `body` brings its own `context`.
+fn app_context(app: &AppClient, visitor_data: Option<&str>) -> Value {
+    let mut client = json!({
+        "clientName": app.name,
+        "clientVersion": app.version,
+        "userAgent": app.user_agent,
+        "osName": app.os_name,
+        "osVersion": app.os_version,
+        "hl": "en",
+        "gl": "US"
+    });
+    let optional = [
+        ("deviceMake", app.device_make.map(Value::from)),
+        ("deviceModel", app.device_model.map(Value::from)),
+        ("androidSdkVersion", app.android_sdk_version.map(Value::from)),
+        ("visitorData", visitor_data.map(Value::from)),
+    ];
+    for (key, value) in optional {
+        if let Some(value) = value {
+            client[key] = value;
+        }
+    }
+    json!({ "client": client })
+}
+
+fn app_request(app: &AppClient, endpoint: &str, mut body: Value, visitor_data: Option<&str>) -> reqwest::RequestBuilder {
+    body["context"] = app_context(app, visitor_data);
+    let mut request = client()
+        .post(format!("{YOUTUBE_ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false"))
+        .header(USER_AGENT_HEADER, app.user_agent)
+        .header("origin", YOUTUBE_ORIGIN)
+        .header("x-youtube-client-name", app.id)
+        .header("x-youtube-client-version", app.version)
+        .json(&body);
+    if let Some(visitor_data) = visitor_data {
+        request = request.header("x-goog-visitor-id", visitor_data);
+    }
+    request
+}
+
+/// Sends a request as one of YouTube's apps.
+pub async fn post_as(app: &AppClient, endpoint: &str, body: Value) -> Result<Value, String> {
+    // Requests without a visitor are taken for a bot more often, but can still succeed.
+    let visitor_data = config(CONFIG_LIFETIME).await.ok().and_then(|config| config.visitor_data);
+    Ok(execute(endpoint, app_request(app, endpoint, body, visitor_data.as_deref())).await?)
+}
+
+/// Sends a request as the YouTube Music web client.
 /// A rejected request is repeated once if YouTube may have retired the cached config.
 pub async fn post(endpoint: &str, body: Value) -> Result<Value, String> {
     let cfg = config(CONFIG_LIFETIME).await?;
@@ -148,6 +203,34 @@ mod tests {
         let html = r#"ytcfg.set({"INNERTUBE_API_KEY":"key","VISITOR_DATA":"visitor"})"#;
         assert_eq!(extract_string(html, "INNERTUBE_API_KEY").as_deref(), Some("key"));
         assert_eq!(extract_string(html, "INNERTUBE_CLIENT_VERSION"), None);
+    }
+
+    #[test]
+    fn app_requests_use_one_identity_throughout() {
+        let app = AppClient {
+            name: "APP",
+            version: "1.2",
+            id: "42",
+            user_agent: "app/1.2",
+            os_name: "OS",
+            os_version: "9",
+            device_make: None,
+            device_model: None,
+            android_sdk_version: None,
+        };
+        let request = app_request(&app, "player", json!({ "videoId": "id" }), Some("visitor")).build().unwrap();
+        let header = |name: &str| request.headers().get(name).unwrap().to_str().unwrap().to_string();
+        assert_eq!(header("user-agent"), "app/1.2");
+        assert_eq!(header("x-youtube-client-name"), "42");
+        assert_eq!(header("x-youtube-client-version"), "1.2");
+        assert_eq!(header("x-goog-visitor-id"), "visitor");
+
+        let body: Value = serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(body["videoId"], "id");
+        assert_eq!(body["context"]["client"]["clientName"], "APP");
+        assert_eq!(body["context"]["client"]["userAgent"], "app/1.2");
+        assert_eq!(body["context"]["client"]["visitorData"], "visitor");
+        assert!(body["context"]["client"].get("deviceModel").is_none());
     }
 
     #[test]

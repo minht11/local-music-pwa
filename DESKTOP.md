@@ -48,6 +48,7 @@ The app looks for a newer release when it starts and asks before installing it. 
 
 - `discovery.rs`: commands behind the Discover page
 - `innertube/`: YouTube Music client (`client` for requests, `parse` for search results, `playlist`)
+- `music_folder.rs`: copies of downloads in `Music/Adi Music`
 - `itunes.rs`: fills gaps in song metadata
 - `ytdlp/`: optional use of an installed yt-dlp
 - `audio_response.rs`: format in which audio is handed to the web view, decoded by `src/lib/discovery/audio-download.ts`
@@ -56,9 +57,10 @@ The app looks for a newer release when it starts and asks before installing it. 
 ## Online playback and downloads
 
 - Songs stream through YouTube's embedded player.
-- Downloads use yt-dlp when it is installed (with ffmpeg for tags and artwork), and otherwise an audio URL that InnerTube exposes directly. yt-dlp also needs a JavaScript runtime: Deno, Node.js 20 or newer, or Bun. Cipher-only and SABR streams are not bypassed; such a track shows an error.
+- Downloads use yt-dlp when it is installed, and otherwise an audio URL that InnerTube exposes directly. An installed ffmpeg adds tags and artwork to both. yt-dlp also needs a JavaScript runtime: Deno, Node.js 20 or newer, or Bun. Cipher-only and SABR streams are not bypassed; such a track shows an error.
+- YouTube regularly stops serving audio to individual clients, which shows as HTTP 403. yt-dlp follows these changes faster than the app, so keep it up to date. The clients used without it are listed in `STREAM_CLIENTS` in `innertube/mod.rs`.
 - YouTube sometimes asks a connection to prove that it is not a bot. Downloads then fail until YouTube lifts the block; the app does not circumvent it. Search, song details and lyrics keep working.
-- Downloaded songs are stored in the library. yt-dlp downloads are also copied to `Music/Adi Music`.
+- Downloaded songs are stored in the library and copied to `Music/Adi Music`.
 
 InnerTube is an undocumented interface and can change without notice. Availability depends on region, video restrictions and YouTube's current client requirements.
 

@@ -1,14 +1,14 @@
 //! Commands behind the Discover page.
 
-use reqwest::header::{CONTENT_RANGE, ORIGIN, RANGE, REFERER, USER_AGENT};
+use reqwest::header::{CONTENT_RANGE, CONTENT_TYPE, RANGE, USER_AGENT};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tauri::ipc::Response;
 
 use crate::audio_response::{encode_audio, AudioInfo, MAX_AUDIO_BYTES};
-use crate::innertube::{self, MusicItem, PlaylistInfo, UNKNOWN_ALBUM, UNKNOWN_ARTIST, UNKNOWN_TITLE};
-use crate::{http, itunes, ytdlp};
+use crate::innertube::{self, MusicItem, PlayerInfo, PlaylistInfo, UNKNOWN_ALBUM, UNKNOWN_ARTIST, UNKNOWN_TITLE};
+use crate::{http, itunes, music_folder, ytdlp};
 
 const TOO_LARGE: &str = "This track is too large to store in the offline library.";
 const RANGE_BYTES: usize = 8 * 1024 * 1024;
@@ -19,7 +19,9 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 pub struct InnerTubeDownloadMetadata {
     title: String,
     artist: String,
-    album: String,
+    album: Option<String>,
+    year: Option<String>,
+    genre: Option<String>,
     artwork_url: Option<String>,
 }
 
@@ -146,26 +148,16 @@ fn parse_total_size(content_range: &str) -> Option<usize> {
     content_range.rsplit_once('/')?.1.parse().ok()
 }
 
-fn audio_range_request(
-    url: &str,
-    range: &str,
-    user_agent: Option<&str>,
-) -> reqwest::RequestBuilder {
-    let request = http::client().get(url).header(RANGE, range);
-    match user_agent {
-        Some(user_agent) => request.header(USER_AGENT, user_agent),
-        None => request
-            .header(REFERER, "https://music.youtube.com/")
-            .header(ORIGIN, "https://music.youtube.com"),
-    }
+/// Must look like it comes from the app which was given the URL.
+fn audio_range_request(url: &str, range: &str, user_agent: &str) -> reqwest::RequestBuilder {
+    http::client().get(url).header(RANGE, range).header(USER_AGENT, user_agent)
 }
 
 /// YouTube slows down whoever requests a whole file at once, so it is read in parts.
-async fn fetch_in_ranges(url: &str, user_agent: Option<&str>) -> Result<Vec<u8>, String> {
+async fn fetch_in_ranges(url: &str, user_agent: &str) -> Result<Vec<u8>, String> {
     let mut audio = Vec::new();
     loop {
         let range = format!("bytes={}-{}", audio.len(), audio.len() + RANGE_BYTES - 1);
-        // The request has to look like it comes from the client which was given the URL.
         let mut response = audio_range_request(url, &range, user_agent)
             .timeout(DOWNLOAD_TIMEOUT)
             .send()
@@ -173,6 +165,14 @@ async fn fetch_in_ranges(url: &str, user_agent: Option<&str>) -> Result<Vec<u8>,
             .map_err(|error| format!("Could not start the audio download: {error}"))?;
         if !response.status().is_success() {
             return Err(format!("Audio download failed: HTTP {}", response.status()));
+        }
+        let is_text = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|content_type| content_type.starts_with("text/"));
+        if is_text {
+            return Err("YouTube answered with a page instead of audio.".into());
         }
         // A server without support for ranges answers with the whole file.
         let total = Some(&response)
@@ -200,44 +200,54 @@ async fn fetch_in_ranges(url: &str, user_agent: Option<&str>) -> Result<Vec<u8>,
     }
 }
 
+/// Asks one app after the other, because YouTube can refuse to serve the URL it gave out.
+async fn fetch_audio(video_id: &str) -> Result<(PlayerInfo, Vec<u8>), String> {
+    let mut errors = Vec::new();
+    for app in &innertube::STREAM_CLIENTS {
+        let result = async {
+            let player = innertube::player(video_id, app).await?;
+            let audio = fetch_in_ranges(&player.audio_url, app.user_agent).await?;
+            Ok::<_, String>((player, audio))
+        }
+        .await;
+        match result {
+            Ok((_, audio)) if audio.is_empty() => errors.push("The audio source returned an empty file.".into()),
+            Ok(found) => return Ok(found),
+            Err(error) if error == TOO_LARGE => return Err(error),
+            Err(error) => {
+                eprintln!("No audio for {video_id} as {}: {error}", app.name);
+                errors.push(error);
+            }
+        }
+    }
+    Err(explain_failure(&errors, ytdlp::find_binary("yt-dlp").is_some()))
+}
+
+fn explain_failure(errors: &[String], has_ytdlp: bool) -> String {
+    let has = |text: &str| errors.iter().any(|error| error.contains(text));
+    if has("not a bot") {
+        return ytdlp::BOT_CHECK.to_string();
+    }
+    if has("HTTP 403") {
+        let remedy = if has_ytdlp { "Update yt-dlp" } else { "Install yt-dlp" };
+        return format!("YouTube refused the audio download (HTTP 403). {remedy}, then try again.");
+    }
+    // The first app is the most capable one, so its reason is the most accurate.
+    errors.first().cloned().unwrap_or_else(|| "YouTube returned no audio for this track.".to_string())
+}
+
 #[tauri::command]
 pub async fn download_track_bytes(
+    app: tauri::AppHandle,
     video_id: String,
     metadata: InnerTubeDownloadMetadata,
 ) -> Result<Response, String> {
-    let mut player = innertube::player(&video_id).await?;
-    let stream_url = player.audio_url.clone().ok_or_else(|| {
-        "YouTube Music did not provide a directly accessible audio stream for this track.".to_string()
-    })?;
-    let first_attempt = tokio::time::timeout(
-        DOWNLOAD_TIMEOUT,
-        fetch_in_ranges(&stream_url, player.user_agent),
-    )
-    .await
-    .map_err(|_| "The audio download timed out.".to_string())?;
-    let mut audio = match first_attempt {
-        Ok(audio) => audio,
-        Err(error) if error.contains("HTTP 403") => {
-            // A signed URL can be rejected even when it came from the Android
-            // client. Refresh it once and restart the range transfer from byte 0.
-            player = innertube::player_android(&video_id).await?;
-            let android_url = player.audio_url.as_deref().ok_or_else(|| {
-                "YouTube rejected the audio URL and did not provide an Android audio stream.".to_string()
-            })?;
-            tokio::time::timeout(
-                DOWNLOAD_TIMEOUT,
-                fetch_in_ranges(android_url, player.user_agent),
-            )
-            .await
-            .map_err(|_| "The Android audio download timed out.".to_string())??
-        }
-        Err(error) => return Err(error),
-    };
-    if audio.is_empty() {
-        return Err("The audio source returned an empty file.".into());
-    }
-    let mut mime_type = player.mime_type.unwrap_or_else(|| "audio/mp4".to_string());
-    let mut extension = audio_extension(&mime_type).to_string();
+    let _guard = ytdlp::DownloadGuard::acquire(&video_id)?;
+    let (player, mut audio) = tokio::time::timeout(DOWNLOAD_TIMEOUT, fetch_audio(&video_id))
+        .await
+        .map_err(|_| "The audio download timed out.".to_string())??;
+    let mut mime_type = player.mime_type;
+    let extension = audio_extension(&mime_type).to_string();
     if let Some(ffmpeg_bin) = ytdlp::find_binary("ffmpeg") {
         let temp_dir = std::env::temp_dir().join(format!(
             "adi-music-stream-{}-{}",
@@ -257,7 +267,9 @@ pub async fn download_track_bytes(
                 let track_metadata = ytdlp::TrackMetadata {
                     title: &metadata.title,
                     artist: &metadata.artist,
-                    album: &metadata.album,
+                    album: metadata.album.as_deref(),
+                    year: metadata.year.as_deref(),
+                    genre: metadata.genre.as_deref(),
                 };
                 let embedded_path = ytdlp::embed_track_metadata(
                     &ffmpeg_bin,
@@ -271,7 +283,6 @@ pub async fn download_track_bytes(
                     match tokio::fs::read(&embedded_path).await {
                         Ok(embedded_audio) if !embedded_audio.is_empty() => {
                             audio = embedded_audio;
-                            extension = audio_extension(&mime_type).to_string();
                             mime_type = match extension.as_str() {
                                 "webm" => "audio/webm".to_string(),
                                 "opus" => "audio/opus".to_string(),
@@ -295,11 +306,16 @@ pub async fn download_track_bytes(
     if audio.len() > MAX_AUDIO_BYTES {
         return Err(TOO_LARGE.into());
     }
+    let (saved_path, save_error) =
+        music_folder::save_song(&app, &metadata.artist, &metadata.title, &extension, &audio)
+            .await
+            .map_or_else(|error| (None, Some(error)), |path| (Some(path.to_string_lossy().into_owned()), None));
     let info = AudioInfo {
         duration_seconds: player.duration_seconds,
         mime_type,
         extension: Some(extension),
-        saved_path: None,
+        saved_path,
+        save_error,
     };
     encode_audio(&info, &audio).map(Response::new)
 }
@@ -323,33 +339,60 @@ mod tests {
         assert_eq!(audio_extension("audio/mp4"), "m4a");
     }
 
-    #[test]
-    fn range_headers_match_the_player_client() {
-        let web_request = audio_range_request("https://example.com/audio", "bytes=0-1", None)
-            .build()
-            .unwrap();
-        assert_eq!(
-            web_request.headers().get(REFERER).unwrap(),
-            "https://music.youtube.com/"
-        );
-        assert_eq!(
-            web_request.headers().get(ORIGIN).unwrap(),
-            "https://music.youtube.com"
-        );
+    /// Serves one response per entry and returns the requests it received.
+    fn serve(responses: Vec<&'static str>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/audio", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            responses
+                .into_iter()
+                .map(|response| {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut request = Vec::new();
+                    let mut buffer = [0; 1024];
+                    while !request.ends_with(b"\r\n\r\n") {
+                        let length = stream.read(&mut buffer).unwrap();
+                        request.extend_from_slice(&buffer[..length]);
+                    }
+                    stream.write_all(response.as_bytes()).unwrap();
+                    String::from_utf8(request).unwrap().to_ascii_lowercase()
+                })
+                .collect()
+        });
+        (url, server)
+    }
 
-        let android_user_agent = "com.google.youtube/20.10.38 (Linux; U; Android 11) gzip";
-        let android_request = audio_range_request(
-            "https://example.com/audio",
-            "bytes=0-1",
-            Some(android_user_agent),
-        )
-        .build()
-        .unwrap();
-        assert_eq!(
-            android_request.headers().get(USER_AGENT).unwrap(),
-            android_user_agent
-        );
-        assert!(android_request.headers().get(REFERER).is_none());
-        assert!(android_request.headers().get(ORIGIN).is_none());
+    #[tokio::test]
+    async fn joins_ranges_requested_with_the_user_agent_of_the_app() {
+        let (url, server) = serve(vec![
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-2/5\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc",
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-4/5\r\nContent-Length: 2\r\nConnection: close\r\n\r\nde",
+        ]);
+        assert_eq!(fetch_in_ranges(&url, "app/1.2").await.unwrap(), b"abcde");
+        let requests = server.join().unwrap();
+        assert!(requests[0].contains("range: bytes=0-"));
+        assert!(requests[1].contains("range: bytes=3-"));
+        assert!(requests.iter().all(|request| request.contains("user-agent: app/1.2") && !request.contains("referer:")));
+    }
+
+    #[tokio::test]
+    async fn rejects_responses_that_are_not_audio() {
+        let (url, server) = serve(vec![
+            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 4\r\nConnection: close\r\n\r\npage",
+        ]);
+        assert!(fetch_in_ranges(&url, "app").await.unwrap_err().contains("HTTP 403"));
+        assert!(fetch_in_ranges(&url, "app").await.unwrap_err().contains("page instead of audio"));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn explains_failed_downloads() {
+        let errors = ["No stream.", "Audio download failed: HTTP 403 Forbidden"].map(String::from);
+        assert!(explain_failure(&errors, false).contains("Install yt-dlp"));
+        assert!(explain_failure(&errors, true).contains("Update yt-dlp"));
+        assert_eq!(explain_failure(&errors[..1], false), "No stream.");
+        assert_eq!(explain_failure(&["Sign in to confirm you’re not a bot".into()], false), ytdlp::BOT_CHECK);
     }
 }

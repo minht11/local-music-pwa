@@ -8,6 +8,8 @@ import { type DiscoverySong, hasIncompleteMetadata, UNKNOWN_ALBUM } from './song
 export interface DownloadSongResult {
 	trackId: number
 	alreadyDownloaded: boolean
+	/** Why the song is in the library but not in the Music folder. */
+	saveError?: string
 }
 
 const inFlight = new Map<string, Promise<DownloadSongResult>>()
@@ -16,11 +18,14 @@ let ytdlpAvailable: Promise<boolean> | undefined
 const isYtdlpAvailable = (): Promise<boolean> => {
 	ytdlpAvailable ??= getYtdlpStatus()
 		.then((status) => status.available)
-		.catch(() => {
-			// A failed probe says nothing about yt-dlp itself, so ask again next time.
-			ytdlpAvailable = undefined
+		.catch(() => false)
+		.then((available) => {
+			if (!available) {
+				// It can be installed while the app runs, so ask again next time.
+				ytdlpAvailable = undefined
+			}
 
-			return false
+			return available
 		})
 
 	return ytdlpAvailable
@@ -49,8 +54,9 @@ export const getErrorReason = (error: unknown): string => {
 }
 
 const fetchAudio = async (song: DiscoverySong): Promise<AudioDownload> => {
+	const album = song.album === UNKNOWN_ALBUM ? undefined : song.album
 	if (!(await isYtdlpAvailable())) {
-		return downloadInnerTubeTrack(song)
+		return downloadInnerTubeTrack({ ...song, album })
 	}
 
 	try {
@@ -58,7 +64,7 @@ const fetchAudio = async (song: DiscoverySong): Promise<AudioDownload> => {
 			videoId: song.videoId,
 			title: song.title,
 			artist: song.artist,
-			album: song.album === UNKNOWN_ALBUM ? undefined : song.album,
+			album,
 			year: song.year,
 			genre: song.genre,
 			artworkUrl: song.artwork,
@@ -69,7 +75,7 @@ const fetchAudio = async (song: DiscoverySong): Promise<AudioDownload> => {
 		// An installed yt-dlp can be outdated or blocked, which must not make it
 		// a hard dependency.
 		try {
-			return await downloadInnerTubeTrack(song)
+			return await downloadInnerTubeTrack({ ...song, album })
 		} catch (error) {
 			throw new AggregateError([ytdlpError, error], getErrorReason(ytdlpError))
 		}
@@ -92,7 +98,7 @@ const downloadAndSave = async (song: DiscoverySong): Promise<DownloadSongResult>
 		download.durationSeconds > 0 ? download.durationSeconds * 1000 : complete.duration
 	const trackId = await saveDiscoverySong({ ...complete, duration }, download)
 
-	return { trackId, alreadyDownloaded: false }
+	return { trackId, alreadyDownloaded: false, saveError: download.saveError }
 }
 
 /** Stores the audio of a song for offline playback. Concurrent calls share one download. */

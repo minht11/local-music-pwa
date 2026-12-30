@@ -7,6 +7,7 @@ export interface AudioDownloadInfo {
 	mimeType: string
 	extension?: string
 	savedPath?: string | null
+	saveError?: string | null
 }
 
 export interface AudioDownload {
@@ -14,6 +15,8 @@ export interface AudioDownload {
 	extension: AudioExtension
 	durationSeconds: number
 	savedPath: string | undefined
+	/** Why the copy in the Music folder is missing although there is audio. */
+	saveError: string | undefined
 }
 
 const HEADER_LENGTH_BYTES = 4
@@ -59,5 +62,6 @@ export const decodeAudioDownload = (response: ArrayBuffer): AudioDownload => {
 		extension: normalizeExtension(info.extension, info.mimeType),
 		durationSeconds: info.durationSeconds,
 		savedPath: info.savedPath ?? undefined,
+		saveError: info.saveError ?? undefined,
 	}
 }

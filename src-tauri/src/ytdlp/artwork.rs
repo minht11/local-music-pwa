@@ -56,7 +56,27 @@ fn is_valid_album_artwork_url(artwork_url: &str) -> bool {
 pub struct TrackMetadata<'a> {
     pub title: &'a str,
     pub artist: &'a str,
-    pub album: &'a str,
+    pub album: Option<&'a str>,
+    pub year: Option<&'a str>,
+    pub genre: Option<&'a str>,
+}
+
+impl TrackMetadata<'_> {
+    /// One argument per tag, so that spaces and quotes need no escaping.
+    fn ffmpeg_args(&self) -> Vec<String> {
+        [
+            ("title", Some(self.title)),
+            ("artist", Some(self.artist)),
+            ("album", self.album),
+            ("date", self.year),
+            ("genre", self.genre),
+        ]
+        .into_iter()
+        .filter_map(|(tag, value)| Some((tag, value?.trim())))
+        .filter(|(_, value)| !value.is_empty())
+        .flat_map(|(tag, value)| ["-metadata".to_string(), format!("{tag}={value}")])
+        .collect()
+    }
 }
 
 async fn fetch_album_artwork(artwork_url: &str, temp_dir: &Path) -> Option<PathBuf> {
@@ -90,7 +110,7 @@ async fn run_metadata_ffmpeg(
     audio_path: &Path,
     artwork_path: Option<&Path>,
     output_path: &Path,
-    metadata: Option<&TrackMetadata<'_>>,
+    metadata: &TrackMetadata<'_>,
 ) -> bool {
     let mut ffmpeg = command(ffmpeg_bin);
     ffmpeg
@@ -100,15 +120,7 @@ async fn run_metadata_ffmpeg(
         ffmpeg.args(["-i"]).arg(artwork_path);
     }
     ffmpeg.args(["-map", "0:a:0", "-map_metadata", "0", "-c:a", "copy"]);
-    if let Some(metadata) = metadata {
-        ffmpeg
-            .arg("-metadata")
-            .arg(format!("title={}", metadata.title))
-            .arg("-metadata")
-            .arg(format!("artist={}", metadata.artist))
-            .arg("-metadata")
-            .arg(format!("album={}", metadata.album));
-    }
+    ffmpeg.args(metadata.ffmpeg_args());
     if artwork_path.is_some() {
         ffmpeg.args([
             "-map",
@@ -155,7 +167,7 @@ pub async fn embed_track_metadata(
         audio_path,
         with_artwork,
         &output_path,
-        Some(metadata),
+        metadata,
     )
     .await;
     if !embedded {
@@ -168,7 +180,7 @@ pub async fn embed_track_metadata(
             audio_path,
             None,
             &output_path,
-            Some(metadata),
+            metadata,
         )
         .await;
         if !tagged_without_artwork {
@@ -176,42 +188,37 @@ pub async fn embed_track_metadata(
         }
     }
 
-    let file_metadata = tokio::fs::metadata(&output_path).await.ok()?;
-    if file_metadata.len() > 0 {
-        return Some(output_path);
-    }
-    None
-}
-
-/// Embed a verified album-cover image without ever using the YouTube video frame.
-pub async fn embed_album_artwork(
-    ffmpeg_bin: &Path,
-    audio_path: &Path,
-    artwork_url: &str,
-    temp_dir: &Path,
-) -> Option<PathBuf> {
-    let cover_path = fetch_album_artwork(artwork_url, temp_dir).await?;
-    let extension = audio_path.extension()?.to_str()?;
-    let output_path = temp_dir.join(format!("track-with-artwork.{extension}"));
-    let embedded = run_metadata_ffmpeg(
-        ffmpeg_bin,
-        audio_path,
-        Some(&cover_path),
-        &output_path,
-        None,
-    )
-    .await;
-    if !embedded {
-        let _ = tokio::fs::remove_file(&output_path).await;
-        return None;
-    }
-    let metadata = tokio::fs::metadata(&output_path).await.ok()?;
-    (metadata.len() > 0).then_some(output_path)
+    // The audio is copied as is, so a noticeably smaller file lost part of the song.
+    let original_size = tokio::fs::metadata(audio_path).await.ok()?.len();
+    let tagged_size = tokio::fs::metadata(&output_path).await.ok()?.len();
+    (tagged_size > 0 && tagged_size >= original_size / 10 * 9).then_some(output_path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passes_tags_as_whole_arguments() {
+        let metadata = TrackMetadata {
+            title: "Sweet Child O' Mine",
+            artist: "Guns N' Roses",
+            album: Some(" Appetite for \"Destruction\" "),
+            year: None,
+            genre: Some(""),
+        };
+        assert_eq!(
+            metadata.ffmpeg_args(),
+            [
+                "-metadata",
+                "title=Sweet Child O' Mine",
+                "-metadata",
+                "artist=Guns N' Roses",
+                "-metadata",
+                "album=Appetite for \"Destruction\"",
+            ]
+        );
+    }
 
     #[test]
     fn rejects_video_frames_as_album_artwork() {

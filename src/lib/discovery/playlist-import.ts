@@ -220,7 +220,10 @@ export const downloadYouTubeMusicPlaylistOffline = async (
 			}
 
 			try {
-				const { alreadyDownloaded } = await downloadSong(next.value)
+				const { alreadyDownloaded, saveError } = await downloadSong(next.value)
+				if (saveError) {
+					console.warn(`"${next.value.title}" is only in the library`, saveError)
+				}
 				result[alreadyDownloaded ? 'alreadyDownloaded' : 'downloaded'] += 1
 			} catch (error) {
 				const reason = getErrorReason(error)

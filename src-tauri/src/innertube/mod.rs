@@ -8,25 +8,62 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde_json::{json, Value};
 
-use client::post;
+use client::{post, post_as};
 use parse::{
     extract_best_thumbnail, parse_queue_song, parse_search_entities, parse_search_items, runs_text,
     walk,
 };
 
+pub use client::AppClient;
 pub use parse::{MusicItem, SearchEntity, UNKNOWN_ALBUM, UNKNOWN_ARTIST, UNKNOWN_TITLE};
 pub use playlist::{playlist, PlaylistInfo};
 
 pub struct PlayerInfo {
     pub duration_seconds: u64,
-    pub audio_url: Option<String>,
-    pub mime_type: Option<String>,
-    /// User agent to download `audio_url` with if the Android client issued it.
-    pub user_agent: Option<&'static str>,
+    pub audio_url: String,
+    pub mime_type: String,
 }
 
-/// Must name the same version as the Android client context in `player`.
-const ANDROID_USER_AGENT: &str = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip";
+/// Apps asked for audio, in order. YouTube answers the web players and the regular Android
+/// app with URLs that it refuses to serve (HTTP 403) without a proof-of-origin token, which
+/// only its own players can create. The first two are not subject to that. The values follow
+/// yt-dlp's `INNERTUBE_CLIENTS`, which is the place to look once YouTube changes this again.
+pub const STREAM_CLIENTS: [AppClient; 3] = [
+    // Has no videos that are made for kids.
+    AppClient {
+        name: "VISIONOS",
+        version: "1.02",
+        id: "101",
+        user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+        os_name: "visionOS",
+        os_version: "26.5.23O471",
+        device_make: Some("Apple"),
+        device_model: Some("RealityDevice17,1"),
+        android_sdk_version: None,
+    },
+    AppClient {
+        name: "IOS_PRODUCER",
+        version: "0.147.945",
+        id: "92",
+        user_agent: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+        os_name: "iPhone",
+        os_version: "18.3.2.22D82",
+        device_make: Some("Apple"),
+        device_model: Some("iPhone16,2"),
+        android_sdk_version: None,
+    },
+    AppClient {
+        name: "ANDROID",
+        version: "21.26.364",
+        id: "3",
+        user_agent: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+        os_name: "Android",
+        os_version: "11",
+        device_make: None,
+        device_model: None,
+        android_sdk_version: Some(30),
+    },
+];
 
 pub async fn search(query: &str) -> Result<Vec<MusicItem>, String> {
     let query = query.trim();
@@ -165,87 +202,46 @@ pub async fn song(video_id: &str) -> Result<MusicItem, String> {
         .ok_or_else(|| "YouTube Music has no details for this track.".to_string())
 }
 
-pub async fn player(video_id: &str) -> Result<PlayerInfo, String> {
-    let web_response = post("player", json!({
+/// Asks for the audio of a video as the given app. The URL only works with its user agent.
+pub async fn player(video_id: &str, app: &AppClient) -> Result<PlayerInfo, String> {
+    let response = post_as(app, "player", json!({
         "videoId": video_id,
+        "playbackContext": { "contentPlaybackContext": { "html5Preference": "HTML5_PREF_WANTS" } },
         "contentCheckOk": true,
         "racyCheckOk": true
     })).await?;
-
-    // WEB_REMIX increasingly returns SABR-only playback data without direct
-    // audio URLs. Try the Android InnerTube client as a fallback, which often
-    // exposes regular adaptive audio formats for desktop downloads.
-    let has_direct_audio = |response: &Value| {
-        response.pointer("/streamingData/adaptiveFormats")
-            .and_then(Value::as_array)
-            .is_some_and(|formats| formats.iter().any(|format| {
-                format.get("mimeType").and_then(Value::as_str).unwrap_or("").starts_with("audio/")
-                    && format.get("url").and_then(Value::as_str).is_some()
-            }))
-    };
-
-    let mut user_agent = None;
-    let response = if has_direct_audio(&web_response) {
-        web_response
-    } else {
-        let android_context = json!({
-            "client": {
-                "clientName": "ANDROID",
-                "clientVersion": "20.10.38",
-                "androidSdkVersion": 30,
-                "hl": "en",
-                "gl": "US"
-            }
-        });
-        post("player", json!({
-            "context": android_context,
-            "videoId": video_id,
-            "contentCheckOk": true,
-            "racyCheckOk": true
-        })).await.map(|response| {
-            user_agent = Some(ANDROID_USER_AGENT);
-            response
-        }).unwrap_or(web_response)
-    };
-
-    parse_player_response(response, user_agent)
+    parse_player_response(&response)
 }
 
-fn parse_player_response(response: Value, user_agent: Option<&'static str>) -> Result<PlayerInfo, String> {
+/// Prefers the original language over dubs and AAC over Opus: only the former can carry
+/// cover art and plays in every web view.
+fn audio_format_rank(format: &Value) -> (bool, bool, bool, u64) {
+    let is_default = format.pointer("/audioTrack/audioIsDefault").and_then(Value::as_bool).unwrap_or(true);
+    let is_compressed = format.get("isDrc").and_then(Value::as_bool).unwrap_or(false);
+    let is_mp4 = format.get("mimeType").and_then(Value::as_str).unwrap_or("").starts_with("audio/mp4");
+    let bitrate = format.get("bitrate").and_then(Value::as_u64).unwrap_or(0);
+    (is_default, !is_compressed, is_mp4, bitrate)
+}
+
+fn parse_player_response(response: &Value) -> Result<PlayerInfo, String> {
     let status = response.pointer("/playabilityStatus/status").and_then(Value::as_str).unwrap_or("UNKNOWN");
     if status != "OK" {
         let reason = response.pointer("/playabilityStatus/reason").and_then(Value::as_str).unwrap_or(status);
         return Err(format!("YouTube Music cannot play this track: {reason}"));
     }
-    let formats = response.pointer("/streamingData/adaptiveFormats").and_then(Value::as_array).cloned().unwrap_or_default();
-    let format = formats.iter().filter(|format| {
-        let mime = format.get("mimeType").and_then(Value::as_str).unwrap_or("");
-        mime.starts_with("audio/") && format.get("url").and_then(Value::as_str).is_some()
-    }).max_by_key(|format| format.get("bitrate").and_then(Value::as_u64).unwrap_or(0));
-    let audio_url = format.and_then(|f| f.get("url").and_then(Value::as_str).map(str::to_string));
-    let mime_type = format.and_then(|f| f.get("mimeType").and_then(Value::as_str).map(str::to_string));
-    let duration_seconds = response.pointer("/videoDetails/lengthSeconds").and_then(Value::as_str).and_then(|s| s.parse().ok()).unwrap_or(0);
-    Ok(PlayerInfo { duration_seconds, audio_url, mime_type, user_agent })
-}
-
-/// Requests a fresh Android-client stream. Used when a WEB_REMIX URL is rejected by the CDN.
-pub async fn player_android(video_id: &str) -> Result<PlayerInfo, String> {
-    let android_context = json!({
-        "client": {
-            "clientName": "ANDROID",
-            "clientVersion": "20.10.38",
-            "androidSdkVersion": 30,
-            "hl": "en",
-            "gl": "US"
-        }
-    });
-    let response = post("player", json!({
-        "context": android_context,
-        "videoId": video_id,
-        "contentCheckOk": true,
-        "racyCheckOk": true
-    })).await?;
-    parse_player_response(response, Some(ANDROID_USER_AGENT))
+    let (format, audio_url) = response.pointer("/streamingData/adaptiveFormats")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|format| format.get("mimeType").and_then(Value::as_str).unwrap_or("").starts_with("audio/"))
+        .filter_map(|format| Some((format, format.get("url")?.as_str()?)))
+        .max_by_key(|(format, _)| audio_format_rank(format))
+        .ok_or("YouTube Music did not provide a directly accessible audio stream for this track.")?;
+    Ok(PlayerInfo {
+        duration_seconds: response.pointer("/videoDetails/lengthSeconds").and_then(Value::as_str).and_then(|s| s.parse().ok()).unwrap_or(0),
+        audio_url: audio_url.to_string(),
+        mime_type: format.get("mimeType").and_then(Value::as_str).unwrap_or("audio/mp4").to_string(),
+    })
 }
 
 pub async fn lyrics(video_id: &str) -> Result<Value, String> {
@@ -272,6 +268,43 @@ pub async fn lyrics(video_id: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selects_the_original_aac_audio() {
+        let format = |url: &str, mime: &str, bitrate: u64, is_default: bool| json!({
+            "url": url,
+            "mimeType": mime,
+            "bitrate": bitrate,
+            "audioTrack": { "audioIsDefault": is_default }
+        });
+        let response = json!({
+            "playabilityStatus": { "status": "OK" },
+            "videoDetails": { "lengthSeconds": "215" },
+            "streamingData": { "adaptiveFormats": [
+                format("video", "video/mp4", 900_000, true),
+                format("opus", "audio/webm; codecs=\"opus\"", 160_000, true),
+                format("dub", "audio/mp4", 256_000, false),
+                format("low", "audio/mp4", 48_000, true),
+                format("aac", "audio/mp4", 128_000, true),
+                { "mimeType": "audio/mp4", "bitrate": 999_000, "signatureCipher": "s=1" }
+            ] }
+        });
+        let player = parse_player_response(&response).unwrap();
+        assert_eq!(player.audio_url, "aac");
+        assert_eq!(player.duration_seconds, 215);
+    }
+
+    #[test]
+    fn reports_why_there_is_no_audio() {
+        let blocked = json!({ "playabilityStatus": { "status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you're not a bot" } });
+        assert!(parse_player_response(&blocked).err().unwrap().contains("not a bot"));
+
+        let sabr_only = json!({
+            "playabilityStatus": { "status": "OK" },
+            "streamingData": { "adaptiveFormats": [{ "mimeType": "audio/mp4" }] }
+        });
+        assert!(parse_player_response(&sabr_only).err().unwrap().contains("directly accessible"));
+    }
 
     #[test]
     fn finds_artwork_for_an_exact_artist_match() {

@@ -5,6 +5,7 @@
 **Adi Music** is a privacy-first local music PWA that runs in the browser, plus a Tauri desktop app that adds online discovery. Music files never leave the device. These features do send data elsewhere, keep the list and the wording in the app truthful:
 
 - Lyrics (`lyrics.adi.rest`): title, artist, album and duration of the playing track
+- Lyrics translation and romanization (Google Translate): the lyrics text, only when the listener asks for it
 - Animated artwork (`artwork.m8tec.top`): artist, album and title, **off by default**
 - Desktop only: YouTube Music, iTunes (search and metadata), Discord Rich Presence
 

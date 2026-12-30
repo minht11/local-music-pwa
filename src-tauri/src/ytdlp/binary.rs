@@ -1,6 +1,7 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 use tokio::process::Command;
 
 #[cfg(windows)]
@@ -49,6 +50,21 @@ pub async fn js_runtime_args(ytdlp: &Path) -> Vec<String> {
         .collect()
 }
 
+/// The `bin` folder of every Python version, newest first.
+fn python_script_dirs(versions_dir: &Path) -> Vec<PathBuf> {
+    let version = |path: &PathBuf| -> Vec<u32> {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        name.split('.').map_while(|part| part.parse().ok()).collect()
+    };
+    let mut versions: Vec<PathBuf> = std::fs::read_dir(versions_dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .collect();
+    versions.sort_by_key(|path| std::cmp::Reverse(version(path)));
+    versions.into_iter().map(|path| path.join("bin")).collect()
+}
+
 pub fn find_binary(name: &str) -> Option<PathBuf> {
     let exe_name = if cfg!(windows) {
         format!("{name}.exe")
@@ -70,6 +86,7 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
         extra_dirs.push(PathBuf::from("/opt/homebrew/bin"));
         extra_dirs.push(PathBuf::from("/usr/local/bin"));
         extra_dirs.push(PathBuf::from("/opt/local/bin"));
+        extra_dirs.extend(python_script_dirs(Path::new("/Library/Frameworks/Python.framework/Versions")));
     } else if cfg!(target_os = "linux") {
         extra_dirs.push(PathBuf::from("/usr/local/bin"));
         extra_dirs.push(PathBuf::from("/usr/bin"));
@@ -80,6 +97,9 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
         extra_dirs.push(home_path.join("bin"));
         extra_dirs.push(home_path.join(".deno/bin"));
         extra_dirs.push(home_path.join(".bun/bin"));
+        extra_dirs.push(home_path.join(".volta/bin"));
+        // `pip install --user` with the Python of macOS or python.org.
+        extra_dirs.extend(python_script_dirs(&home_path.join("Library/Python")));
     }
     #[cfg(windows)]
     if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
@@ -97,10 +117,14 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
     None
 }
 
+/// The first start of a yt-dlp binary unpacks it and lets the system scan it, which takes
+/// far longer than the later ones.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+
 async fn probe_version(bin: &Path, arg: &str) -> Option<String> {
     let mut cmd = command(bin);
     cmd.arg(arg);
-    let output = tokio::time::timeout(std::time::Duration::from_secs(5), cmd.output())
+    let output = tokio::time::timeout(PROBE_TIMEOUT, cmd.output())
         .await
         .ok()?
         .ok()?;
@@ -123,14 +147,9 @@ pub async fn status() -> YtdlpStatus {
     let ytdlp_bin = find_binary("yt-dlp");
     let ffmpeg_bin = find_binary("ffmpeg");
 
-    let version = match &ytdlp_bin {
-        Some(bin) => probe_version(bin, "--version").await,
-        None => None,
-    };
-    let ffmpeg_version = match &ffmpeg_bin {
-        Some(bin) => probe_version(bin, "-version").await,
-        None => None,
-    };
+    let probe = |bin: Option<PathBuf>, arg: &'static str| async move { probe_version(&bin?, arg).await };
+    let (version, ffmpeg_version) =
+        tokio::join!(probe(ytdlp_bin.clone(), "--version"), probe(ffmpeg_bin.clone(), "-version"));
 
     YtdlpStatus {
         available: ytdlp_bin.is_some() && version.is_some(),

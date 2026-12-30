@@ -10,6 +10,8 @@ pub struct AudioInfo {
     pub mime_type: String,
     pub extension: Option<String>,
     pub saved_path: Option<String>,
+    /// Why the copy in the Music folder is missing although the download succeeded.
+    pub save_error: Option<String>,
 }
 
 /// Frames audio for the web view: a little-endian `u32` header length, the JSON header and
@@ -35,6 +37,7 @@ mod tests {
             mime_type: "audio/mp4".into(),
             extension: Some("m4a".into()),
             saved_path: None,
+            save_error: None,
         };
         let response = encode_audio(&info, &[1, 2, 3]).unwrap();
         let length = u32::from_le_bytes(response[..4].try_into().unwrap()) as usize;

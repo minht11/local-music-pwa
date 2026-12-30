@@ -176,10 +176,12 @@ export const useTrackMenuItems = (
 						label: m.youtubeTrackDownload(),
 						action: () => {
 							void downloadSong(youtubeSong)
-								.then(() => {
+								.then(({ saveError }) => {
 									snackbar({
 										id: `youtube-track-download-${track.id}`,
-										message: m.discoverySavedOffline(),
+										message: saveError
+											? m.discoverySavedOfflineOnly({ reason: saveError })
+											: m.discoverySavedOffline(),
 									})
 								})
 								.catch((error: unknown) => {

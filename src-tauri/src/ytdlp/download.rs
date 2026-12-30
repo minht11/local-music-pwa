@@ -3,12 +3,13 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
-use super::artwork::embed_album_artwork;
+use super::artwork::{embed_track_metadata, TrackMetadata};
 use super::binary::{command, find_binary, js_runtime_args};
 use super::{friendly_error, validate_video_id};
 use crate::audio_response::{encode_audio, AudioInfo, MAX_AUDIO_BYTES};
+use crate::music_folder;
 
 /// Covers the whole run, so that a stalled connection cannot block a song forever.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -16,12 +17,13 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 static ACTIVE_DOWNLOADS: LazyLock<Mutex<HashSet<String>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
 
-struct DownloadGuard {
+/// Held while a song is downloaded, by whichever method.
+pub(crate) struct DownloadGuard {
     video_id: String,
 }
 
 impl DownloadGuard {
-    fn acquire(video_id: &str) -> Result<Self, String> {
+    pub(crate) fn acquire(video_id: &str) -> Result<Self, String> {
         let mut set = ACTIVE_DOWNLOADS
             .lock()
             .map_err(|_| "Download state lock poisoned".to_string())?;
@@ -55,32 +57,6 @@ pub struct YtdlpDownloadOptions {
     pub artwork_url: Option<String>,
     pub format: Option<String>,
     pub save_to_music_dir: Option<bool>,
-}
-
-fn sanitize_filename_part(value: &str) -> String {
-    let cleaned: String = value
-        .chars()
-        .map(|c| {
-            if c.is_control() || r#"/\:*?"<>|"#.contains(c) {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect();
-    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    let trimmed = collapsed.trim().chars().take(72).collect::<String>();
-    if trimmed.is_empty() {
-        "Unknown".to_string()
-    } else {
-        trimmed
-    }
-}
-
-// yt-dlp passes postprocessor arguments as a single string. Quote metadata
-// values so spaces and apostrophes remain part of the value, not new args.
-fn quote_ffmpeg_metadata(value: &str) -> String {
-    format!("'{}'", value.replace('\'', r#"'\''"#))
 }
 
 fn mime_for_extension(ext: &str) -> &'static str {
@@ -128,8 +104,7 @@ pub async fn download_audio(
         .await
         .map_err(|e| format!("Could not prepare temporary download directory: {e}"))?;
 
-    let result = run_ytdlp_download(
-        app,
+    let result = fetch_tagged_audio(
         &ytdlp_bin,
         ffmpeg_bin.as_deref(),
         &clean_id,
@@ -137,19 +112,43 @@ pub async fn download_audio(
         &temp_dir,
     )
     .await;
-
     let _ = tokio::fs::remove_dir_all(&temp_dir).await;
-    result
+    let DownloadedAudio { audio, extension, duration_seconds } = result?;
+
+    // The library keeps its own copy, so a song is not lost if this one cannot be written.
+    let (saved_path, save_error) = if options.save_to_music_dir.unwrap_or(true) {
+        music_folder::save_song(app, &options.artist, &options.title, &extension, &audio)
+            .await
+            .map_or_else(|error| (None, Some(error)), |path| (Some(path.to_string_lossy().into_owned()), None))
+    } else {
+        (None, None)
+    };
+
+    encode_audio(
+        &AudioInfo {
+            duration_seconds,
+            mime_type: mime_for_extension(&extension).to_string(),
+            extension: Some(extension),
+            saved_path,
+            save_error,
+        },
+        &audio,
+    )
 }
 
-async fn run_ytdlp_download(
-    app: &AppHandle,
+struct DownloadedAudio {
+    audio: Vec<u8>,
+    extension: String,
+    duration_seconds: u64,
+}
+
+async fn fetch_tagged_audio(
     ytdlp_bin: &Path,
     ffmpeg_bin: Option<&Path>,
     clean_id: &str,
     options: &YtdlpDownloadOptions,
     temp_dir: &Path,
-) -> Result<Vec<u8>, String> {
+) -> Result<DownloadedAudio, String> {
     let requested_format = options
         .format
         .as_deref()
@@ -176,12 +175,11 @@ async fn run_ytdlp_download(
         output_template.to_string_lossy().into_owned(),
     ];
 
-    if let Some(ffmpeg) = ffmpeg_bin {
-        if let Some(parent) = ffmpeg.parent() {
-            args.push("--ffmpeg-location".into());
-            args.push(parent.to_string_lossy().into_owned());
-        }
+    // yt-dlp cannot convert without ffprobe, which some ffmpeg downloads do not include.
+    if let Some(ffmpeg_dir) = ffmpeg_bin.and_then(converter_dir) {
         args.extend([
+            "--ffmpeg-location".into(),
+            ffmpeg_dir.to_string_lossy().into_owned(),
             "-f".into(),
             "bestaudio/best".into(),
             "-x".into(),
@@ -191,27 +189,6 @@ async fn run_ytdlp_download(
             "0".into(),
             "--embed-metadata".into(),
         ]);
-
-        let mut ff_meta = Vec::new();
-        if !options.title.trim().is_empty() {
-            ff_meta.push(format!("-metadata title={}", quote_ffmpeg_metadata(options.title.trim())));
-        }
-        if !options.artist.trim().is_empty() {
-            ff_meta.push(format!("-metadata artist={}", quote_ffmpeg_metadata(options.artist.trim())));
-        }
-        if let Some(album) = options.album.as_deref().filter(|s| !s.trim().is_empty()) {
-            ff_meta.push(format!("-metadata album={}", quote_ffmpeg_metadata(album.trim())));
-        }
-        if let Some(year) = options.year.as_deref().filter(|s| !s.trim().is_empty()) {
-            ff_meta.push(format!("-metadata date={}", quote_ffmpeg_metadata(year.trim())));
-        }
-        if let Some(genre) = options.genre.as_deref().filter(|s| !s.trim().is_empty()) {
-            ff_meta.push(format!("-metadata genre={}", quote_ffmpeg_metadata(genre.trim())));
-        }
-        if !ff_meta.is_empty() {
-            args.push("--postprocessor-args".into());
-            args.push(format!("Metadata:{}", ff_meta.join(" ")));
-        }
     } else {
         args.extend([
             "-f".into(),
@@ -228,104 +205,73 @@ async fn run_ytdlp_download(
         .await
         .map_err(|_| "yt-dlp download timed out.".to_string())?
         .map_err(|e| format!("Failed to run yt-dlp: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let (printed_path, duration_seconds) = parse_output(&stdout);
+    let downloaded_path = match printed_path {
+        Some(path) if path.is_file() => Some(path),
+        // yt-dlp also fails if only a later step such as tagging did, which leaves the audio intact.
+        _ if output.status.success() || is_postprocessing_error(&stderr) => find_downloaded_file(temp_dir).await,
+        _ => None,
+    };
+    let Some(mut actual_path) = downloaded_path else {
+        return Err(if output.status.success() {
+            "yt-dlp finished without producing an audio file.".to_string()
+        } else {
+            friendly_error(&stderr)
+        });
+    };
     if !output.status.success() {
-        return Err(friendly_error(&String::from_utf8_lossy(&output.stderr)));
+        eprintln!("yt-dlp reported an error after downloading the audio: {stderr}");
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let (downloaded_path, duration_seconds) = parse_output(&stdout);
-
-    let mut actual_path = match downloaded_path {
-        Some(p) if p.is_file() => p,
-        _ => find_downloaded_file(temp_dir)
-            .await
-            .ok_or_else(|| "yt-dlp finished without producing an audio file.".to_string())?,
-    };
-
-    if let (Some(ffmpeg), Some(artwork_url)) =
-        (ffmpeg_bin, options.artwork_url.as_deref().filter(|url| !url.trim().is_empty()))
-    {
-        if let Some(artwork_path) =
-            embed_album_artwork(ffmpeg, &actual_path, artwork_url, temp_dir).await
-        {
-            actual_path = artwork_path;
+    if let Some(ffmpeg) = ffmpeg_bin {
+        let metadata = TrackMetadata {
+            title: &options.title,
+            artist: &options.artist,
+            album: options.album.as_deref(),
+            year: options.year.as_deref(),
+            genre: options.genre.as_deref(),
+        };
+        let artwork_url = options.artwork_url.as_deref();
+        match embed_track_metadata(ffmpeg, &actual_path, artwork_url, &metadata, temp_dir).await {
+            Some(tagged_path) => actual_path = tagged_path,
+            None => eprintln!("ffmpeg could not tag the download, keeping it untagged."),
         }
     }
 
-    let bytes_data = tokio::fs::read(&actual_path)
+    let audio = tokio::fs::read(&actual_path)
         .await
         .map_err(|e| format!("Could not read downloaded audio file: {e}"))?;
-    if bytes_data.is_empty() {
+    if audio.is_empty() {
         return Err("yt-dlp produced an empty audio file.".to_string());
     }
-    if bytes_data.len() > MAX_AUDIO_BYTES {
+    if audio.len() > MAX_AUDIO_BYTES {
         return Err("This track exceeds the 300 MB offline library limit.".to_string());
     }
 
-    let ext = actual_path
+    let extension = actual_path
         .extension()
         .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_else(|| "m4a".to_string());
-    let mime_type = mime_for_extension(&ext).to_string();
-
-    let mut saved_path: Option<String> = None;
-    if options.save_to_music_dir.unwrap_or(true) {
-        // Do not silently report success when the optional filesystem copy fails.
-        // The IndexedDB/library copy is handled by the frontend, but users who
-        // enabled the Music-folder export explicitly asked for a second copy.
-        let base_dir = app
-            .path()
-            .audio_dir()
-            .or_else(|_| app.path().download_dir())
-            .map_err(|e| format!("Could not locate the Music or Downloads folder: {e}"))?;
-
-        let artist_dir = sanitize_filename_part(&options.artist);
-        let title_part = sanitize_filename_part(&options.title);
-        let dest_dir = base_dir.join("Adi Music").join(&artist_dir);
-        tokio::fs::create_dir_all(&dest_dir)
-            .await
-            .map_err(|e| format!("Could not create the Adi Music download folder: {e}"))?;
-
-        let base_name = format!("{artist_dir} - {title_part}");
-        let mut dest_file = dest_dir.join(format!("{base_name}.{ext}"));
-        let mut suffix = 2_u32;
-        while tokio::fs::try_exists(&dest_file)
-            .await
-            .map_err(|e| format!("Could not check the download destination: {e}"))?
-        {
-            dest_file = dest_dir.join(format!("{base_name} ({suffix}).{ext}"));
-            suffix = suffix.saturating_add(1);
-        }
-
-        // Write beside the destination, then rename so interrupted writes never
-        // leave a truncated file masquerading as a completed download.
-        let temp_file = dest_dir.join(format!(
-            ".{base_name}-{}-{suffix}.part",
-            std::process::id()
-        ));
-        if let Err(error) = tokio::fs::write(&temp_file, &bytes_data).await {
-            let _ = tokio::fs::remove_file(&temp_file).await;
-            return Err(format!("Could not write the downloaded audio file: {error}"));
-        }
-        if let Err(error) = tokio::fs::rename(&temp_file, &dest_file).await {
-            let _ = tokio::fs::remove_file(&temp_file).await;
-            return Err(format!("Could not finalize the downloaded audio file: {error}"));
-        }
-        saved_path = Some(dest_file.to_string_lossy().into_owned());
-    }
-
-    encode_audio(
-        &AudioInfo { duration_seconds, mime_type, extension: Some(ext), saved_path },
-        &bytes_data,
-    )
+        .map_or_else(|| "m4a".to_string(), str::to_ascii_lowercase);
+    Ok(DownloadedAudio { audio, extension, duration_seconds })
 }
 
+fn converter_dir(ffmpeg_bin: &Path) -> Option<&Path> {
+    let ffprobe = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+    ffmpeg_bin.with_file_name(ffprobe).is_file().then(|| ffmpeg_bin.parent()).flatten()
+}
+
+fn is_postprocessing_error(stderr: &str) -> bool {
+    stderr.lines().any(|line| line.starts_with("ERROR: Postprocessing:"))
+}
+
+/// Finds the finished audio, not the partial output of a step that failed (`track.temp.m4a`).
 async fn find_downloaded_file(dir: &Path) -> Option<PathBuf> {
     let mut entries = tokio::fs::read_dir(dir).await.ok()?;
     while let Ok(Some(entry)) = entries.next_entry().await {
         let path = entry.path();
-        if path.is_file() {
+        if path.is_file() && path.file_stem().is_some_and(|stem| stem == "track") {
             let ext = path
                 .extension()
                 .and_then(|e| e.to_str())
@@ -347,16 +293,87 @@ mod tests {
     use super::*;
 
     #[test]
-    fn quotes_ffmpeg_metadata_values() {
-        assert_eq!(quote_ffmpeg_metadata("Blinding Lights"), "'Blinding Lights'");
-        assert_eq!(quote_ffmpeg_metadata("Guns N' Roses"), r#"'Guns N'\'' Roses'"#);
-    }
-
-    #[test]
     fn reads_printed_values() {
         let (path, duration) = parse_output("duration:158.6\nfilepath:/tmp/track.m4a\n");
         assert_eq!(path, Some(PathBuf::from("/tmp/track.m4a")));
         assert_eq!(duration, 159);
         assert_eq!(parse_output("duration:NA\n"), (None, 0));
+    }
+
+    #[tokio::test]
+    async fn finds_the_finished_audio_after_a_failed_step() {
+        assert!(is_postprocessing_error("WARNING: x\nERROR: Postprocessing: Conversion failed!"));
+        assert!(!is_postprocessing_error("ERROR: unable to download video data: HTTP Error 403: Forbidden"));
+
+        let dir = std::env::temp_dir().join(format!("adi-music-find-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["track.temp.m4a", "track.m4a.part", "album-cover-image"] {
+            std::fs::write(dir.join(name), "partial").unwrap();
+        }
+        assert_eq!(find_downloaded_file(&dir).await, None);
+        std::fs::write(dir.join("track.m4a"), "audio").unwrap();
+        assert_eq!(find_downloaded_file(&dir).await, Some(dir.join("track.m4a")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Runs a download with a script in place of yt-dlp. `$dir` is the output folder.
+    #[cfg(unix)]
+    async fn download_with_script(name: &str, script: &str) -> Result<DownloadedAudio, String> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("adi-music-{name}-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("yt-dlp");
+        std::fs::write(&bin, format!("#!/bin/sh\ndir='{}'\n{script}\n", dir.display())).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let options = YtdlpDownloadOptions {
+            video_id: "dQw4w9WgXcQ".into(),
+            title: "Song".into(),
+            artist: "Artist".into(),
+            album: None,
+            year: None,
+            genre: None,
+            artwork_url: None,
+            format: None,
+            save_to_music_dir: None,
+        };
+        let result = fetch_tagged_audio(&bin, None, "dQw4w9WgXcQ", &options, &dir).await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        result
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn accepts_audio_although_a_later_step_failed() {
+        let download = download_with_script(
+            "postprocessing",
+            "printf audio > \"$dir/track.webm\"; echo duration:12.4; echo 'ERROR: Postprocessing: Conversion failed!' >&2; exit 1",
+        )
+        .await
+        .unwrap();
+        assert_eq!(download.audio, b"audio");
+        assert_eq!(download.extension, "webm");
+        assert_eq!(download.duration_seconds, 12);
+
+        let download = download_with_script(
+            "moved",
+            "printf audio > \"$dir/track.m4a\"; echo \"filepath:$dir/track.m4a\"; exit 1",
+        )
+        .await
+        .unwrap();
+        assert_eq!(download.extension, "m4a");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reports_genuine_failures() {
+        let blocked = download_with_script(
+            "blocked",
+            "printf partial > \"$dir/track.m4a\"; echo 'ERROR: unable to download video data: HTTP Error 403: Forbidden' >&2; exit 1",
+        )
+        .await;
+        assert!(blocked.err().unwrap().contains("HTTP 403"));
+
+        let nothing = download_with_script("nothing", "exit 0").await;
+        assert!(nothing.err().unwrap().contains("without producing an audio file"));
     }
 }

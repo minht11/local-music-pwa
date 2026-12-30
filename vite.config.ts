@@ -148,6 +148,8 @@ export default defineConfig(async ({ command, isPreview }): Promise<UserConfig> 
 						'font-src': ['self'],
 						'connect-src': [
 							'self',
+							// Embedded covers are read back to hand them to the system's media controls.
+							'blob:',
 							...DESKTOP_IPC_SOURCES,
 							'https://lyrics.adi.rest',
 							'https://translate.googleapis.com',

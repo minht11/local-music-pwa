@@ -30,11 +30,14 @@
 		})
 		session.setActionHandler = () => {}
 
+		// Without metadata WebKit shows the title of the page, such as "Song - YouTube".
+		setMetadata(new MediaMetadata({ title: 'Adi Music' }))
+
 		const fromPlayerPage = (event) =>
 			event.source === window.parent && PLAYER_PAGE_ORIGIN.test(event.origin)
 
 		window.addEventListener('message', (event) => {
-			const data = event.data?.type === 'metadata' ? event.data.metadata : undefined
+			const data = event.data?.adiMetadata
 			if (!(data && fromPlayerPage(event))) {
 				return
 			}
@@ -61,7 +64,7 @@
 			setHandler('nexttrack', () => send('next'))
 			setHandler('previoustrack', () => send('previous'))
 			setHandler('seekto', (details) => send('seekTo', details.seekTime))
-			// Keep WebKit's skip controls instead of next/previous buttons.
+			// WebKit shows skip buttons instead of next and previous if these are set.
 			setHandler('seekbackward', null)
 			setHandler('seekforward', null)
 		})

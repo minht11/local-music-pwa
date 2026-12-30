@@ -4,6 +4,7 @@ mod discovery;
 mod http;
 mod innertube;
 mod itunes;
+mod music_folder;
 mod native_media;
 mod updater;
 mod youtube_embed;

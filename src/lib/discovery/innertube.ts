@@ -122,7 +122,9 @@ export const downloadInnerTubeTrack = async (song: {
 	videoId: string
 	title: string
 	artist: string
-	album: string
+	album?: string
+	year?: string
+	genre?: string
 	artwork: string
 }): Promise<AudioDownload> =>
 	decodeAudioDownload(
@@ -132,6 +134,8 @@ export const downloadInnerTubeTrack = async (song: {
 				title: song.title,
 				artist: song.artist,
 				album: song.album,
+				year: song.year,
+				genre: song.genre,
 				artworkUrl: song.artwork || undefined,
 			},
 		}),

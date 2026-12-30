@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { findLyrics, type Lyrics } from '#lib/discovery/lyrics.ts'
+	import { TranslationNotNeededError, translateLyrics } from '#lib/discovery/translate-lyrics.ts'
 	import { formatArtists } from '#lib/library/format.ts'
 	import { watchCustomCss } from '#lib/platform/custom-css.ts'
 	import { getYouTubeVideoId } from '#lib/stores/player/external-tracks.ts'
@@ -10,6 +11,12 @@
 		currentTime: number
 		duration: number
 		paused: boolean
+		translator: typeof translateLyrics
+	}
+
+	interface AlternateError {
+		kind: 'translation' | 'romanization'
+		error?: unknown
 	}
 
 	const HIDE_COMPONENT_SOURCE_CSS =
@@ -110,15 +117,17 @@
 			player.play()
 		}
 		const handleAlternateError = (event: Event) => {
-			const { kind } = (event as CustomEvent<{ kind: 'translation' | 'romanization' }>).detail
-			snackbar({
-				id: `player-lyrics-${kind}-error`,
-				message:
-					kind === 'translation'
-						? m.playerLyricsTranslationError()
-						: m.playerLyricsRomanizationError(),
-			})
+			const { kind, error } = (event as CustomEvent<AlternateError>).detail
+			let message = m.playerLyricsRomanizationError()
+			if (kind === 'translation') {
+				message =
+					error instanceof TranslationNotNeededError
+						? m.playerLyricsTranslationNotNeeded()
+						: m.playerLyricsTranslationError()
+			}
+			snackbar({ id: `player-lyrics-${kind}-error`, message })
 		}
+		current.translator = translateLyrics
 		current.addEventListener('line-click', handleLineClick)
 		current.addEventListener('lyrics-alternate-error', handleAlternateError)
 

@@ -1,7 +1,11 @@
-import { publishYouTubeMetadata, usesWebKitNowPlaying } from '#lib/audio/youtube-now-playing.ts'
+import {
+	hasYouTubeFrame,
+	publishYouTubeMetadata,
+	usesWebKitNowPlaying,
+} from '#lib/audio/youtube-now-playing.ts'
 import type { Track } from '#lib/db/entities.ts'
 import { isRejectedYouTubeArtworkUrl } from '#lib/helpers/utils/youtube-image.ts'
-import { isMetadataOnlyTrack } from '#lib/library/discovery-tracks.ts'
+import { getSavedYouTubeVideoId, isMetadataOnlyTrack } from '#lib/library/discovery-tracks.ts'
 import { formatArtists, formatNameOrUnknown } from '#lib/library/format.ts'
 import { isDesktopApp } from '#lib/platform/desktop.ts'
 import {
@@ -16,9 +20,20 @@ type MediaSessionTrack = Pick<
 	'id' | 'uuid' | 'name' | 'artists' | 'album' | 'artworkUrl' | 'file'
 > & { youtubeVideoId?: string }
 
-/** True when a track streams through the YouTube frame rather than a local file. */
-const isYouTubeStream = (track: MediaSessionTrack): boolean =>
-	track.youtubeVideoId !== undefined || isMetadataOnlyTrack(track)
+/**
+ * The video a track streams from, or nothing if it plays from a local file. A track that
+ * was downloaded while it streams keeps its frame until it is played again.
+ */
+const getStreamedVideoId = (track: MediaSessionTrack): string | undefined => {
+	const videoId = track.youtubeVideoId ?? getSavedYouTubeVideoId(track)
+	if (videoId === undefined) {
+		return undefined
+	}
+
+	const isStreamed = track.youtubeVideoId !== undefined || isMetadataOnlyTrack(track)
+
+	return isStreamed || hasYouTubeFrame(videoId) ? videoId : undefined
+}
 
 interface PlayerImpl {
 	activeTrack: MediaSessionTrack | undefined
@@ -48,7 +63,10 @@ export const getWebKitCoverUrl = (
 	artworkSrc: string | undefined,
 	artworkUrl: string | undefined,
 ): string | undefined => {
-	const source = artworkSrc?.startsWith('blob:') ? artworkUrl : artworkSrc || artworkUrl
+	// A public url is loaded by the frame itself, a blob has to be copied into it.
+	const source = artworkSrc?.startsWith('blob:')
+		? artworkUrl || artworkSrc
+		: artworkSrc || artworkUrl
 
 	return source && !isRejectedYouTubeArtworkUrl(source) ? source : undefined
 }
@@ -197,11 +215,11 @@ export class MediaSessionController {
 			}
 
 			const coverUrl = getCoverUrl(player, track)
-			if (usesWebKitNowPlaying() && isYouTubeStream(track)) {
-				const webKitCoverUrl = getWebKitCoverUrl(player.artworkSrc, track.artworkUrl)
-				const artwork = webKitCoverUrl?.startsWith('https://') ? webKitCoverUrl : undefined
+			const streamedVideoId = usesWebKitNowPlaying() ? getStreamedVideoId(track) : undefined
+			if (streamedVideoId !== undefined) {
+				const artwork = getWebKitCoverUrl(player.artworkSrc, track.artworkUrl)
 				untrack(() => {
-					publishYouTubeMetadata({
+					publishYouTubeMetadata(streamedVideoId, {
 						title: track.name,
 						artist: formatArtists(track.artists),
 						album: formatNameOrUnknown(track.album),

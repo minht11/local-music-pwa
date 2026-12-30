@@ -51,6 +51,7 @@
 			<div class="mt-1 mb-4 text-body-sm text-onSurfaceVariant">
 				<p>{m.settingsAllDataLocal()}</p>
 				<p>{m.settingsLyricsPrivacy()}</p>
+				<p>{m.settingsLyricsTranslationPrivacy()}</p>
 				<p>{m.settingsArtistArtworkPrivacy()}</p>
 			</div>
 

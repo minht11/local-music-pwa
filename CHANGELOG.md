@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- macOS Now Playing shows the title, artist, album and cover of streamed songs instead of the title of the YouTube page, and its buttons control the player.
+- Covers of local files reach the system media controls again, and a new song no longer shows the previous cover while its own is loading.
+- Downloads without yt-dlp work again where YouTube rejected them with HTTP 403. They are also copied to the Music folder.
+- yt-dlp is found when it starts slowly, was installed while the app runs, or was installed with pip. A download is kept if only tagging it failed.
+- Lyrics translation works again, also for short lines, mixed languages and romanized lyrics.
 - Corrected yt-dlp single-track download flags and progress output parsing.
 - Discovery favorites and playlist additions save track metadata without downloading audio.
 - The desktop app asks before it installs an update, and update downloads no longer fail because of spaces in file names.

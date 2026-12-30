@@ -15,6 +15,7 @@ interface PlayerMessage {
 }
 
 export class YouTubeAudioEngine implements AudioEngineImpl {
+	readonly #videoId: string
 	#frame: HTMLIFrameElement
 	#timer: number
 	#readyTimeout: number
@@ -46,6 +47,7 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 	}
 
 	constructor(videoId: string, signal: AbortSignal, fallbackDuration: number) {
+		this.#videoId = videoId
 		this.#duration = fallbackDuration
 		this.#frame = document.createElement('iframe')
 		this.#frame.title = 'YouTube audio player'
@@ -117,7 +119,7 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 			}
 		}
 		window.addEventListener('message', this.#messageHandler)
-		this.#removeMetadataListener = onYouTubeMetadata(() => this.#sendMetadata())
+		this.#removeMetadataListener = onYouTubeMetadata(videoId, () => this.#sendMetadata())
 		signal.addEventListener(
 			'abort',
 			() => {
@@ -185,7 +187,7 @@ export class YouTubeAudioEngine implements AudioEngineImpl {
 	}
 
 	#sendMetadata(): void {
-		const metadata = getYouTubeMetadata()
+		const metadata = getYouTubeMetadata(this.#videoId)
 		if (metadata) {
 			this.#frame.contentWindow?.postMessage({ type: 'metadata', metadata }, '*')
 		}

@@ -10,6 +10,7 @@ interface LyricsLine {
 interface TestAmLyrics extends HTMLElement {
 	lyrics?: LyricsLine[]
 	translationLanguage: string
+	translator?: (lines: string[], targetLanguage: string) => Promise<(string | undefined)[]>
 	showTranslation: boolean
 	showRomanization: boolean
 	toggleTranslation: () => Promise<void>
@@ -42,6 +43,45 @@ describe('lyrics translation and romanization', () => {
 		expect(fetch).toHaveBeenCalledOnce()
 		expect(String(fetch.mock.calls[0]?.[0])).toContain('tl=fr')
 		expect(element.lyrics?.at(0)?.translation).toBe('Bonjour')
+	})
+
+	it('translates with the service of the app and keeps the original lines', async () => {
+		const element = createLyricsElement('Bonjour')
+		element.translator = vi.fn(() => Promise.resolve(['Hello']))
+		await element.toggleTranslation()
+
+		expect(element.translator).toHaveBeenCalledWith(['Bonjour'], 'fr')
+		expect(element.lyrics).toEqual([{ text: [{ text: 'Bonjour' }], translation: 'Hello' }])
+	})
+
+	it('passes on why a translation failed', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {})
+		const element = createLyricsElement('Hello')
+		const reason = new Error('Not needed')
+		element.translator = () => Promise.reject(reason)
+		const errors: unknown[] = []
+		element.addEventListener('lyrics-alternate-error', (event) => {
+			errors.push((event as CustomEvent<{ error: unknown }>).detail.error)
+		})
+		await element.toggleTranslation()
+
+		expect(errors).toEqual([reason])
+		expect(element.showTranslation).toBe(false)
+	})
+
+	it('does not put a translation on lyrics loaded meanwhile', async () => {
+		const element = createLyricsElement('Bonjour')
+		let finish: (lines: string[]) => void = () => {}
+		element.translator = () =>
+			new Promise((resolve) => {
+				finish = resolve
+			})
+		const translation = element.toggleTranslation()
+		element.lyrics = [{ text: [{ text: 'Another song' }] }]
+		finish(['Hello'])
+		await translation
+
+		expect(element.lyrics[0]?.translation).toBeUndefined()
 	})
 
 	it('does not cache failed translations and permits retry', async () => {
